@@ -18,7 +18,9 @@ const QString CoreArgParser::s_headerText = QStringLiteral("%1: %2\n").arg(kCore
 CoreArgParser::CoreArgParser(const QStringList &args)
 {
   m_parser.setApplicationDescription(kAppDescription);
-  m_parser.addPositionalArgument("coremode", "The mode to start in either: server or client", "coremode");
+  m_parser.addPositionalArgument(
+      "coremode", "Start a server or client session. Use discover --help for LAN discovery.", "coremode"
+  );
 
   m_parser.addOptions(CoreArgs::options);
   m_parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);

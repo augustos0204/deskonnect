@@ -12,6 +12,7 @@
 #include "arch/IArchMultithread.h"
 #include "deskflow/App.h"
 #include "net/NetworkAddress.h"
+#include "net/ServerDiscovery.h"
 #include "server/Config.h"
 
 #include <memory>
@@ -103,9 +104,11 @@ public:
 
 private:
   void handleComputerSwitched() const;
+  void updateAdvertisement();
   std::unique_ptr<ISocketFactory> getSocketFactory() const;
   NetworkAddress getAddress(const NetworkAddress &address) const;
 
+  deskflow::discovery::ServerAdvertisement m_advertisement;
   bool m_suspended = false;
   Server *m_server = nullptr;
   ServerState m_serverState = ServerState::Uninitialized;

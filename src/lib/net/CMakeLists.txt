@@ -24,6 +24,10 @@ add_library(net STATIC
   ISocket.h
   ISocketFactory.h
   ISocketMultiplexerJob.h
+  LegacyDiscovery.cpp
+  LegacyDiscovery.h
+  ServerDiscovery.cpp
+  ServerDiscovery.h
   NetworkAddress.cpp
   NetworkAddress.h
   SecureListenSocket.cpp

@@ -87,9 +87,8 @@ void ServerApp::reloadConfig()
 {
   LOG_DEBUG("reload configuration");
   if (loadConfig(Settings::serverConfigFile())) {
-    if (m_server != nullptr) {
-      m_server->setConfig(*m_config);
-    }
+    if (m_server != nullptr && m_server->setConfig(*m_config))
+      updateAdvertisement();
     LOG_INFO("reloaded configuration");
   }
 }
@@ -198,6 +197,7 @@ void ServerApp::stopServer()
 {
   using enum ServerState;
   if (m_serverState == Started) {
+    m_advertisement.stop();
     closeServer(m_server);
     closeClientListener(m_listener);
     m_server = nullptr;
@@ -374,6 +374,7 @@ bool ServerApp::startServer()
     m_server->setListener(listener);
     m_listener = listener;
     LOG_DEBUG("started server, waiting for clients");
+    updateAdvertisement();
     ipcSendConnectionState(deskflow::core::ConnectionState::Listening);
     m_serverState = Started;
     return true;
@@ -387,6 +388,24 @@ bool ServerApp::startServer()
   }
 
   return false;
+}
+
+void ServerApp::updateAdvertisement()
+{
+  const auto &address = m_listener->address();
+  const auto protocol = networkProtocolToOption(Settings::networkProtocol());
+  if (protocol.isEmpty() || address.getPort() == 0) {
+    m_advertisement.stop();
+    return;
+  }
+  // Preserve the zone on a link-local literal. The native numeric fallback drops the zone.
+  QHostAddress boundAddress(QString::fromStdString(address.getHostname()));
+  if (boundAddress.isNull())
+    boundAddress.setAddress(QString::fromStdString(ARCH->addrToString(address.getAddress())));
+  m_advertisement.start(
+      boundAddress, QString::fromStdString(m_name), address.getPort(), protocol,
+      m_listener->securityLevel() != SecurityLevel::PlainText
+  );
 }
 
 deskflow::Computer *ServerApp::createComputer()

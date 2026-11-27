@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Deskflow discovery result, version 1",
+  "type": "object",
+  "required": ["schemaVersion", "servers"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "multicastUnavailable": { "type": "boolean", "description": "No interface could listen for announcements during this refresh" },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "host", "port", "protocol", "os", "tls"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "host": { "type": "string", "minLength": 1, "description": "Connectable IP address, including the scope on link-local IPv6 addresses" },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "product": { "enum": ["deskflow", "deskonnect"] },
+          "protocol": { "enum": ["barrier", "synergy"] },
+          "os": { "enum": ["windows", "macos", "linux", "freebsd", "unknown"] },
+          "tls": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

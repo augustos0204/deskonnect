@@ -49,6 +49,16 @@ public:
   //! @name accessors
   //@{
 
+  const NetworkAddress &address() const
+  {
+    return m_address;
+  }
+
+  SecurityLevel securityLevel() const
+  {
+    return m_securityLevel;
+  }
+
   //! Get next connected client
   /*!
   Returns the next connected client and removes it from the internal

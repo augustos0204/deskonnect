@@ -7,15 +7,20 @@
  */
 
 #include "CoreArgParser.h"
+#include "CoreArgs.h"
 
 #include "arch/Arch.h"
 #include "base/EventQueue.h"
 #include "base/Log.h"
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
+#include "common/Settings.h"
 #include "deskflow/ClientApp.h"
 #include "deskflow/ServerApp.h"
 #include "deskflow/ipc/CoreIpcServer.h"
+#include "deskflow/ProtocolTypes.h"
+#include "net/LegacyDiscovery.h"
+#include "net/ServerDiscovery.h"
 
 #if defined(Q_OS_WIN)
 #include "arch/win32/ArchMiscWindows.h"
@@ -23,9 +28,12 @@
 
 #include <QApplication>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QSharedMemory>
 #include <QTextStream>
 #include <QThread>
+
+#include <string_view>
 
 void qtMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
@@ -67,8 +75,41 @@ App *createApp(const CoreArgParser &parser, EventQueue &events, const QString &p
   return nullptr;
 }
 
+static int runDiscovery(int &argc, char **argv)
+{
+  QCoreApplication app(argc, argv);
+  QCommandLineParser parser;
+  parser.setApplicationDescription(QStringLiteral("Discover Deskflow servers on the local network."));
+  parser.addPositionalArgument("discover", "Listen for Deskflow server announcements.");
+  parser.addHelpOption();
+  parser.addOption(QCommandLineOption("json", "Write the versioned JSON result (default)."));
+  parser.addOption(QCommandLineOption("known", "Also check server addresses saved in the local profile."));
+  parser.addOption(QCommandLineOption("lan", "Also look for legacy Deskflow servers on directly connected IPv4 networks."));
+  parser.addOption(CoreArgs::configOption);
+  parser.process(app);
+  if (parser.positionalArguments().size() != 1) {
+    QTextStream(stderr) << "Unexpected arguments for discover. See discover --help.\n";
+    return s_exitArgs;
+  }
+
+  auto result = deskflow::discovery::discover();
+  if (parser.isSet(CoreArgs::configOption))
+    Settings::setSettingsFile(parser.value(CoreArgs::configOption));
+  if (parser.isSet("lan"))
+    deskflow::discovery::appendLocalServers(result, deskflow::discovery::localDiscoveryNetworks(), kDefaultPort);
+  if (parser.isSet("known")) {
+    deskflow::discovery::appendConfiguredServers(result);
+  }
+  QTextStream(stdout) << QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)) << Qt::endl;
+  return s_exitSuccess;
+}
+
 int main(int argc, char **argv)
 {
+  // Discovery does not own the core IPC socket and also works without a graphical session.
+  if (argc > 1 && std::string_view(argv[1]) == "discover")
+    return runDiscovery(argc, argv);
+
 #if defined(Q_OS_WIN)
   ArchMiscWindows::setInstanceWin32(GetModuleHandle(nullptr));
 #endif
