@@ -31,7 +31,7 @@ void I18NTests::initTestCase()
 
   dir.mkdir(m_myTDir);
   dir.setPath(srcTDir);
-  for (const auto &file : dir.entryList({"deskflow_*.qm"}, QDir::Files, QDir::Name)) {
+  for (const auto &file : dir.entryList({"deskonnect_*.qm"}, QDir::Files, QDir::Name)) {
     QFile::copy(QStringLiteral("%1/%2").arg(srcTDir, file), QStringLiteral("%1/%2").arg(m_myTDir, file));
     QVERIFY(QFile::exists(QStringLiteral("%1/%2").arg(m_myTDir, file)));
   }
@@ -104,7 +104,7 @@ void I18NTests::reDetectTest()
   I18N::reDetectLanguages();
   QCOMPARE(spy.count(), 0);
 
-  QFile::remove(QStringLiteral("%1/deskflow_en.qm").arg(m_myTDir));
+  QFile::remove(QStringLiteral("%1/deskonnect_en.qm").arg(m_myTDir));
 
   I18N::reDetectLanguages();
   QCOMPARE(spy.count(), 1);

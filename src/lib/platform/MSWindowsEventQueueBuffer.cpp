@@ -10,6 +10,7 @@
 
 #include "arch/win32/ArchDaemonWindows.h"
 #include "base/IEventQueue.h"
+#include "common/Constants.h"
 
 //
 // MSWindowsEventQueueBuffer
@@ -21,7 +22,7 @@ MSWindowsEventQueueBuffer::MSWindowsEventQueueBuffer(IEventQueue *events) : m_ev
   m_thread = GetCurrentThreadId();
 
   // create a message type for custom events
-  m_userEvent = RegisterWindowMessage(L"DESKFLOW_USER_EVENT");
+  m_userEvent = RegisterWindowMessage(kUserEventNameW);
 
   // get message type for daemon quit
   m_daemonQuit = ArchDaemonWindows::getDaemonQuitMessage();

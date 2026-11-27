@@ -127,8 +127,8 @@ MainWindow::MainWindow()
 
   // Setup the Instance Checking
   // In case of a previous crash remove first
-  QLocalServer::removeServer(m_guiSocketName);
-  m_guiDupeChecker->listen(m_guiSocketName);
+  QLocalServer::removeServer(QString::fromLatin1(kGuiIpcName));
+  m_guiDupeChecker->listen(QString::fromLatin1(kGuiIpcName));
 
   createMenuBar();
   setupControls();
@@ -650,7 +650,8 @@ void MainWindow::open()
   const auto kCriticalDialogDelay = 100;
   QTimer::singleShot(kCriticalDialogDelay, this, &messages::raiseCriticalDialog);
 
-  if (!Settings::value(Settings::Gui::AutoUpdateCheck).isValid()) {
+  if (!Settings::value(Settings::Gui::UpdateCheckUrl).toString().isEmpty() &&
+      !Settings::value(Settings::Gui::AutoUpdateCheck).isValid()) {
     Settings::setValue(Settings::Gui::AutoUpdateCheck, messages::showUpdateCheckOption(this));
   }
 
@@ -744,14 +745,14 @@ void MainWindow::saveSettings() const
 
 void MainWindow::setTrayIcon()
 {
-  static const auto fallbackPath = QStringLiteral(":/icons/%1-%2/apps/64/%3");
+  static const auto fallbackPath = QStringLiteral(":/icons/deskflow-%1/apps/64/%2.svg");
 
   QString themeIcon = kRevFqdnName;
   if (!Settings::value(Settings::Gui::SymbolicTrayIcon).toBool()) {
     if (deskflow::platform::isMac())
       m_trayIcon->setIcon(QIcon::fromTheme(themeIcon));
     else
-      m_trayIcon->setIcon(QIcon(fallbackPath.arg(kAppId, QStringLiteral("dark"), themeIcon)));
+      m_trayIcon->setIcon(QIcon(fallbackPath.arg(QStringLiteral("dark"), themeIcon)));
     return;
   }
 
@@ -764,11 +765,11 @@ void MainWindow::setTrayIcon()
     );
     const QString theme = settings.value(QStringLiteral("SystemUsesLightTheme"), 1).toBool() ? QStringLiteral("light")
                                                                                              : QStringLiteral("dark");
-    m_trayIcon->setIcon(QIcon(fallbackPath.arg(kAppId, theme, themeIcon)));
+    m_trayIcon->setIcon(QIcon(fallbackPath.arg(theme, themeIcon)));
     return;
   }
 
-  auto icon = QIcon::fromTheme(themeIcon, QIcon(fallbackPath.arg(kAppId, iconMode(), themeIcon)));
+  auto icon = QIcon::fromTheme(themeIcon, QIcon(fallbackPath.arg(iconMode(), themeIcon)));
   icon.setIsMask(true);
   m_trayIcon->setIcon(icon);
 }

@@ -21,6 +21,8 @@ const auto kCopyright = //
     "Copyright (C) 2002-2009 Chris Schoeneman";
 
 const auto kCoreBinName = "@CORE_BINARY@";
+const auto kGuiIpcName = "@CMAKE_PROJECT_NAME@-gui";
+const auto kUpdateCheckUrl = "@DESKONNECT_UPDATE_URL@";
 const auto kCoreIpcName = "@CMAKE_PROJECT_NAME@-core";
 
 const auto kServerGridHeight = 3;
@@ -34,6 +36,10 @@ const auto kWindowsRuntimeMinor = @REQUIRED_MSVC_RUNTIME_MINOR@;
 // clang-format on
 
 constexpr auto kAppNameW = L"@CMAKE_PROJECT_PROPER_NAME@";
+constexpr auto kCoreExeNameW = L"@CORE_BINARY@";
+constexpr auto kUserEventNameW = L"@CMAKE_PROJECT_PROPER_NAME@UserEvent";
+constexpr auto kDaemonExitMessage = L"@CMAKE_PROJECT_PROPER_NAME@DaemonExit";
+constexpr auto kClipboardOwnershipFormat = L"@CMAKE_PROJECT_PROPER_NAME@ Ownership";
 constexpr auto kCloseEventName = L"Global\\@CMAKE_PROJECT_PROPER_NAME@Close";
 constexpr auto kSendSasEventName = L"Global\\@CMAKE_PROJECT_PROPER_NAME@SendSAS";
 

@@ -91,7 +91,7 @@ endif()
 
 #Define our project
 project(
-  deskflow
+  deskonnect
   VERSION "${DESKFLOW_VERSION_MAJOR}.${DESKFLOW_VERSION_MINOR}.${DESKFLOW_VERSION_PATCH}.${DESKFLOW_VERSION_TWEAK}"
   DESCRIPTION "Keyboard and mouse sharing utility"
   HOMEPAGE_URL "https://deskflow.org"
@@ -99,11 +99,12 @@ project(
 )
 
 # Define Additional "PROJECT" vars for packaging and metadata
-set(CMAKE_PROJECT_PROPER_NAME "Deskflow")
+set(CMAKE_PROJECT_PROPER_NAME "Deskonnect")
 set(CMAKE_PROJECT_VENDOR "${CMAKE_PROJECT_PROPER_NAME} Devs")
 set(CMAKE_PROJECT_COPYRIGHT "(C) 2024-2026 ${CMAKE_PROJECT_VENDOR}")
-set(CMAKE_PROJECT_CONTACT "${CMAKE_PROJECT_PROPER_NAME} <maintainers@deskflow.org>")
-set(CMAKE_PROJECT_REV_FQDN "org.deskflow.deskflow")
+set(DESKONNECT_UPDATE_URL "" CACHE STRING "Deskonnect version-check endpoint")
+set(CMAKE_PROJECT_CONTACT "${CMAKE_PROJECT_PROPER_NAME}")
+set(CMAKE_PROJECT_REV_FQDN "io.deskonnect.deskonnect")
 
 #Unset the vars used in the project call
 unset(DESKFLOW_VERSION_MAJOR)

@@ -1,8 +1,8 @@
-app-id: org.deskflow.deskflow
+app-id: io.deskonnect.deskonnect
 runtime: org.kde.Platform
 runtime-version: "6.11"
 sdk: org.kde.Sdk
-command: deskflow
+command: deskonnect
 finish-args:
   - --share=ipc
   - --socket=wayland
@@ -66,7 +66,7 @@ modules:
         url: https://github.com/flatpak/libportal.git
         tag: 0.10.0
         commit: c23024018c8eb076549a1517fcb2d7f80d3e2ed5
-  - name: deskflow
+  - name: deskonnect
     buildsystem: cmake-ninja
     config-opts:
       - "-DCMAKE_BUILD_TYPE=Release"

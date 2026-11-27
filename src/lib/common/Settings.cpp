@@ -8,7 +8,6 @@
 
 #include "LogLevel.h"
 #include "NetworkProtocol.h"
-#include "UrlConstants.h"
 #include "common/KeyboardModifier.h"
 
 #include <QCoreApplication>
@@ -347,7 +346,7 @@ QVariant Settings::defaultValue(const QString &key)
     return !Settings::isPortableMode();
 
   if (key == Gui::UpdateCheckUrl)
-    return kUrlUpdateCheck;
+    return QString::fromLatin1(kUpdateCheckUrl);
 
   if (key == Server::ExternalConfigFile)
     return QStringLiteral("%1/%2-server.conf").arg(Settings::settingsPath(), kAppId);

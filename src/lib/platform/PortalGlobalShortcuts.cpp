@@ -114,7 +114,7 @@ PortalGlobalShortcuts::Binding PortalGlobalShortcuts::makeBinding(const HotKey &
   const std::string trigger = makePreferredTrigger(hotkey.key, hotkey.mask);
   // This is not the prettiest way, but we currently have no direct access to the Hotkey object
   // of lib/gui/Hotkey.cpp, so we cannot use Hotkey::text()
-  binding.description = trigger.empty() ? "Deskflow hotkey #" + std::to_string(hotkey.id) : "Hotkey " + trigger;
+  binding.description = trigger.empty() ? "Deskonnect hotkey #" + std::to_string(hotkey.id) : "Hotkey " + trigger;
   binding.preferredTrigger = trigger;
 
   return binding;
@@ -513,7 +513,7 @@ std::string PortalGlobalShortcuts::makePreferredTrigger(KeyID key, KeyModifierMa
 std::string PortalGlobalShortcuts::makeShortcutId(KeyID key, KeyModifierMask mask)
 {
   char buffer[64];
-  snprintf(buffer, sizeof(buffer), "deskflow-hotkey-%08x-%08x", mask, key);
+  snprintf(buffer, sizeof(buffer), "deskonnect-hotkey-%08x-%08x", mask, key);
   return buffer;
 }
 

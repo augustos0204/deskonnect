@@ -1,5 +1,5 @@
 {
-    "org.deskflow.deskflow": [
+    "io.deskonnect.deskonnect": [
         "appstream-external-screenshot-url",
         "appstream-screenshots-not-mirrored-in-ostree"
     ]
