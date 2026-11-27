@@ -1,0 +1,5 @@
+{
+  "name": "deskonnect-release-tools",
+  "private": true,
+  "devDependencies": { "semantic-release": "25.0.2" }
+}

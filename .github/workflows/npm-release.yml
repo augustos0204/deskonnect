@@ -1,0 +1,46 @@
+name: Publicar Deskonnect no npm
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deskonnect-npm-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Instalar ferramentas de release
+        run: npm ci --prefix distribution/release --ignore-scripts
+      - name: Testar o instalador e o pacote
+        run: node --test distribution/npm/tests/installer.test.mjs
+      - name: Preparar pacote com os fontes
+        run: |
+          mkdir -p dist
+          node distribution/npm/pack.mjs --stage dist/npm-release
+      - name: Calcular versão, criar tag e publicar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git show-ref --verify --quiet refs/tags/deskonnect-v0.1.0; then
+            echo "Aguardando a primeira publicação e a tag deskonnect-v0.1.0."
+            exit 0
+          fi
+          git merge-base --is-ancestor refs/tags/deskonnect-v0.1.0 HEAD
+          distribution/release/node_modules/.bin/semantic-release

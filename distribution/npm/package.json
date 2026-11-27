@@ -1,0 +1,29 @@
+{
+  "name": "@noctacore/deskonnect",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/augustos0204/deskflow.git",
+    "directory": "distribution/npm"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "description": "Instalador que compila Deskonnect para o sistema local",
+  "license": "GPL-2.0-only WITH LicenseRef-OpenSSL-Exception",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "postinstall": "node install.mjs"
+  },
+  "files": [
+    "install.mjs",
+    "manifests",
+    "probe",
+    "source.tar.gz",
+    "LICENSE",
+    "LICENSES"
+  ]
+}
