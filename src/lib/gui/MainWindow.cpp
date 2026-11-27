@@ -162,7 +162,7 @@ MainWindow::MainWindow()
 
 #ifdef Q_OS_MACOS
   // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
-  installQuitHandler([this] { return !maybeHideToTray(); });
+  installQuitHandler([this] { return m_coreProcess.processState() != ProcessState::Stopped || !maybeHideToTray(); });
 #endif
 }
 MainWindow::~MainWindow()
@@ -745,6 +745,8 @@ void MainWindow::saveSettings() const
 
 void MainWindow::setTrayIcon()
 {
+  if (m_trayIconManagedByBridge)
+    return;
   static const auto fallbackPath = QStringLiteral(":/icons/deskflow-%1/apps/64/%2.svg");
 
   QString themeIcon = kRevFqdnName;
@@ -918,7 +920,7 @@ bool MainWindow::maybeHideToTray()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-  if (event->spontaneous() && maybeHideToTray()) {
+  if (event->spontaneous() && m_coreProcess.processState() == ProcessState::Stopped && maybeHideToTray()) {
     event->ignore();
     return;
   }

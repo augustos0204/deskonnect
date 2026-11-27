@@ -10,13 +10,23 @@ set(OS_STRING "macos-${BUILD_ARCHITECTURE}")
 
 if (OSX_BUNDLE)
   set(_codesign_identity "-")
+  set(_codesign_flags "-hardened-runtime -timestamp")
   if (APPLE_CODESIGN_DEV)
     set(_codesign_identity "${APPLE_CODESIGN_DEV}")
+  elseif(BUILD_TAURI_UI)
+    # Ad-hoc signatures have no Team ID for hardened runtime library validation.
+    set(_codesign_flags "")
+  endif()
+  if(BUILD_TAURI_UI)
+    # With Tauri as CFBundleExecutable, Qt must also inspect the native controller and core.
+    set(_bundle_bin "\${CMAKE_INSTALL_PREFIX}/${CMAKE_PROJECT_PROPER_NAME}.app/Contents/MacOS")
+    set(_extra_deploy_args "\"-executable=${_bundle_bin}/${CMAKE_PROJECT_PROPER_NAME}\" \"-executable=${_bundle_bin}/${CMAKE_PROJECT_NAME}-core\"")
   endif()
   install(CODE "execute_process(COMMAND
     ${DEPLOYQT}
     \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_PROJECT_PROPER_NAME}.app\"
-    -hardened-runtime -timestamp \"-codesign=${_codesign_identity}\"
+    ${_extra_deploy_args}
+    ${_codesign_flags} \"-codesign=${_codesign_identity}\"
   )")
   set(CPACK_PACKAGE_ICON "${MY_DIR}/dmg-volume.icns")
   set(CPACK_DMG_BACKGROUND_IMAGE "${MY_DIR}/dmg-background.tiff")

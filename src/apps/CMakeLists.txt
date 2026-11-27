@@ -50,3 +50,6 @@ endif()
 add_subdirectory(deskflow-core)
 add_subdirectory(deskflow-daemon) #Only used on windows
 add_subdirectory(deskflow-gui)
+if(BUILD_TAURI_UI)
+  add_subdirectory(${PROJECT_SOURCE_DIR}/tauri-ui ${PROJECT_BINARY_DIR}/tauri-ui)
+endif()

@@ -7,6 +7,8 @@
 
 #include "CoreProcess.h"
 
+#include <QEventLoop>
+
 #include "common/ExitCodes.h"
 #include "gui/ipc/CoreIpcClient.h"
 #include "gui/ipc/DaemonIpcClient.h"
@@ -180,12 +182,15 @@ void CoreProcess::onProcessFinished(int exitCode, QProcess::ExitStatus)
   }
 
   if (exitCode != s_exitSuccess) {
+    const bool unexpected = m_processState == Started && !m_shuttingDown;
     setProcessState(Stopped);
     if (exitCode == s_exitDuplicate) {
       checkExistingProcess();
       return;
     }
     qWarning("desktop process exited with code: %d", exitCode);
+    if (unexpected)
+      Q_EMIT error(Error::UnexpectedExit);
     return;
   }
 
@@ -253,6 +258,8 @@ void CoreProcess::startProcessFromDaemon()
   qInfo("sending start to daemon (config file: %s)", qPrintable(configFile));
 
   auto sendStart = [this, configFile] {
+    if (m_shuttingDown || m_processState != ProcessState::Starting)
+      return;
     m_daemonIpcClient->sendConfigFile(configFile);
     m_daemonIpcClient->sendStartProcess();
     setProcessState(ProcessState::Started);
@@ -376,6 +383,8 @@ void CoreProcess::handleLogLines(const QString &text)
 
 void CoreProcess::start(std::optional<ProcessMode> processModeOption)
 {
+  if (m_shuttingDown)
+    return;
   if (m_processState == ProcessState::Started) {
     qCritical("not starting core process, already started");
     return;
@@ -573,12 +582,27 @@ void CoreProcess::restart()
 
 void CoreProcess::cleanup()
 {
-  qInfo("cleaning up core process");
+  if (m_shuttingDown)
+    return;
+  m_shuttingDown = true;
+  m_retryTimer.stop();
+  if (m_processState == ProcessState::Stopped || m_processState == ProcessState::RetryPending)
+    return;
 
-  const auto isDesktop = Settings::value(Settings::Core::ProcessMode).value<ProcessMode>() == ProcessMode::Desktop;
-  const auto isRunning = m_processState == ProcessState::Started;
-  if (isDesktop && isRunning) {
-    stop();
+  QEventLoop loop;
+  connect(this, &CoreProcess::processStateChanged, &loop, [&](ProcessState state) {
+    if (state == ProcessState::Stopped)
+      loop.quit();
+  });
+  if (m_processState != ProcessState::Stopping)
+    stop(m_lastProcessMode);
+  if (m_processState != ProcessState::Stopped) {
+    QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+  }
+  if (m_process && m_process->state() != QProcess::NotRunning) {
+    m_process->kill();
+    m_process->waitForFinished(1000);
   }
 }
 

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Deskonnect</title><link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><span class="brandmark" aria-hidden="true"></span>Deskonnect</div>
+    <nav aria-label="Navegação">
+      <button type="button" data-page="session" aria-current="page">Sessão</button>
+      <button type="button" data-page="activity">Atividade</button>
+      <button type="button" data-page="preferences">Configuração</button>
+    </nav>
+    <div class="local"><span>Este computador</span><strong id="device">—</strong><small id="tls"></small></div>
+  </aside>
+  <main>
+    <p id="error" class="alert" role="alert" hidden></p>
+    <section id="session">
+      <header><h1>Sessão</h1><span id="status" class="status" aria-live="polite">Abrindo controles…</span></header>
+      <form id="connect">
+        <fieldset class="role"><legend>Função deste computador</legend>
+          <label><input type="radio" name="mode" value="client" checked> Cliente</label>
+          <label><input type="radio" name="mode" value="server"> Servidor</label>
+        </fieldset>
+        <p id="destination" hidden></p>
+        <div id="manualFields" hidden>
+          <label id="hostLabel">IP ou nome do servidor<input id="host" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="192.168.0.10" required></label>
+          <details id="portOptions"><summary>Alterar porta</summary><label>Porta TCP<input id="port" type="number" min="1" max="65535" value="24800" required></label></details>
+        </div>
+        <button class="primary" id="start" disabled>Conectar</button>
+        <div class="session-actions"><button id="stop" type="button" data-action="stop" hidden>Parar sessão</button><button id="restart" type="button" data-action="restart" hidden>Reiniciar</button></div>
+      </form>
+      <section id="discoveryPanel" aria-labelledby="discoveryTitle">
+        <div class="heading-row"><div><h2 id="discoveryTitle">Servidores na rede</h2>
+          <label class="check"><input id="known" type="checkbox"> Incluir servidores salvos</label></div>
+          <button id="discover" type="button">Buscar servidores</button></div>
+        <p id="discoveryMessage" class="empty" role="status">Busque computadores que compartilham teclado e mouse.</p>
+        <button id="manual" class="text-action" type="button" aria-controls="manualFields" aria-expanded="false"><span aria-hidden="true">✎</span> Inserir endereço</button>
+        <ul id="servers"></ul>
+      </section>
+      <section id="serverPanel" hidden><p id="clients" aria-live="polite"></p><h2>Computadores e atalhos</h2><p>Organize os computadores para definir por qual borda o cursor passa de uma tela para outra.</p>
+        <button type="button" data-action="topology">Editar topologia e atalhos</button></section>
+    </section>
+    <section id="activity" hidden>
+      <header><h1>Atividade</h1><button id="clearLogs" type="button">Limpar exibição</button></header>
+      <button type="button" data-action="activity">Abrir log em uma janela</button>
+      <p id="logEmpty" class="empty">As mensagens do core aparecerão aqui durante a sessão.</p><ol id="logs"></ol>
+    </section>
+    <section id="preferences" hidden>
+      <header><h1>Configuração</h1></header>
+      <ul class="controls">
+        <li><div><strong>Preferências do Deskonnect</strong><p>Segurança, rede, logs, idioma e serviço do Windows.</p></div><button type="button" data-action="settings">Editar preferências</button></li>
+        <li><div><strong>Computadores e atalhos</strong><p>Topologia, clipboard, aliases e regras de troca.</p></div><button type="button" data-action="topology">Configurar servidor</button></li>
+        <li><div><strong>Entrada no cliente</strong><p>Rolagem, idioma do teclado e reconexão.</p></div><button type="button" data-action="clientOptions">Configurar cliente</button></li>
+        <li><div><strong>Identidade TLS</strong><p>Consulte a impressão digital do certificado deste computador.</p></div><button type="button" data-action="fingerprint">Ver fingerprint</button></li>
+        <li><div><strong>Controles nativos</strong><p>Acesse a interface Qt completa e as ferramentas de diagnóstico.</p></div><button type="button" data-action="advanced">Abrir controles</button></li>
+        <li><div><strong>Ajuda do Deskonnect</strong></div><button type="button" data-action="help">Abrir ajuda</button></li>
+      </ul>
+      <button type="button" data-action="quit">Sair do Deskonnect</button>
+    </section>
+  </main>
+</body>
+</html>

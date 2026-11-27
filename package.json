@@ -1,0 +1,10 @@
+{
+  "name": "deskonnect",
+  "private": true,
+  "scripts": {
+    "configure": "cmake -S . -B build/desktop -DCMAKE_BUILD_TYPE=Release -DBUILD_TAURI_UI=ON -DBUILD_INSTALLER=ON -DBUILD_TESTS=OFF",
+    "build": "npm run configure && cmake --build build/desktop --config Release --parallel 8 && node scripts/desktop.mjs install",
+    "package": "npm run configure && cmake --build build/desktop --config Release --target package --parallel 8",
+    "start": "node scripts/desktop.mjs start"
+  }
+}

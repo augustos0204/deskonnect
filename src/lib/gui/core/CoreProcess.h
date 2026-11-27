@@ -35,7 +35,8 @@ public:
   enum class Error
   {
     AddressMissing,
-    StartFailed
+    StartFailed,
+    UnexpectedExit
   };
 
   explicit CoreProcess(const ServerConfig &serverConfig);
@@ -128,6 +129,7 @@ private:
   QMutex m_processMutex;
   QString m_secureSocketVersion;
   std::optional<ProcessMode> m_lastProcessMode = std::nullopt;
+  bool m_shuttingDown = false;
   QTimer m_retryTimer;
   deskflow::gui::ipc::CoreIpcClient *m_coreIpcClient = nullptr;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;

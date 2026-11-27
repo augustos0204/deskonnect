@@ -6,12 +6,14 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "TauriBridge.h"
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
 #include "common/I18N.h"
 #include "common/PlatformInfo.h"
 #include "common/VersionInfo.h"
 #include "gui/Diagnostic.h"
+#include "gui/Logger.h"
 #include "gui/MainWindow.h"
 #include "gui/Messages.h"
 #include "gui/StyleUtils.h"
@@ -64,7 +66,7 @@ int main(int argc, char *argv[])
   QApplication app(argc, argv);
 
   // Ensure the I18N object is made before strings
-  QTextStream(stdout) << "initial language: " << I18N::currentLanguage() << '\n';
+  const auto language = I18N::currentLanguage();
 
   // Add Command Line Options
   auto helpOption = QCommandLineOption({"h", "help"}, "Display Help on the command line");
@@ -76,7 +78,10 @@ int main(int argc, char *argv[])
   parser.addOption(helpOption);
   parser.addOption(versionOption);
   parser.addOption(resetOption);
+  const QCommandLineOption bridgeOption("tauri-bridge", "Serve the Deskflow desktop interface over standard I/O");
+  parser.addOption(bridgeOption);
   parser.parse(QCoreApplication::arguments());
+  QTextStream(parser.isSet(bridgeOption) ? stderr : stdout) << "initial language: " << language << '\n';
 
   if (!parser.errorText().isEmpty()) {
     qCritical().noquote() << parser.errorText() << "\nUse --help for more information.";
@@ -106,6 +111,10 @@ int main(int argc, char *argv[])
 
   // If we can create 1 byte of SHM we are the only instance
   if (!sharedMemory.create(1)) {
+    if (parser.isSet(bridgeOption)) {
+      QTextStream(stderr) << "A Deskonnect interface is already running." << Qt::endl;
+      return s_exitDuplicate;
+    }
     // Ping the running instance to have it show itself
     QLocalSocket socket;
     socket.connectToServer(shmId, QLocalSocket::ReadOnly);
@@ -125,6 +134,8 @@ int main(int argc, char *argv[])
   // Sets the fallback icon path and fallback theme
   updateIconTheme();
 
+  if (parser.isSet(bridgeOption))
+    Logger::instance()->reserveStdoutForIpc();
   qInstallMessageHandler(deskflow::gui::messages::messageHandler);
   qInfo("%s v%s", kAppName, kDisplayVersion);
 
@@ -139,7 +150,7 @@ int main(int argc, char *argv[])
     return 1;
   }
 
-  if (!checkMacAssistiveDevices()) {
+  if (!parser.isSet(bridgeOption) && !checkMacAssistiveDevices()) {
     return 1;
   }
 #endif
@@ -150,6 +161,8 @@ int main(int argc, char *argv[])
   }
 
   MainWindow mainWindow;
+  if (parser.isSet(bridgeOption))
+    return TauriBridge::run(app, mainWindow);
   mainWindow.open();
 
   return QApplication::exec();

@@ -43,6 +43,7 @@ class DaemonIpcClient;
 
 class MainWindow : public QMainWindow
 {
+  friend class TauriBridge;
   using ConnectionState = deskflow::core::ConnectionState;
   using CoreMode = Settings::CoreMode;
   using CoreProcess = deskflow::gui::CoreProcess;
@@ -178,6 +179,7 @@ private:
   QSize m_expandedSize = QSize();
   QStringList m_checkedClients;
   QStringList m_checkedServers;
+  bool m_trayIconManagedByBridge = false;
   QSystemTrayIcon *m_trayIcon = nullptr;
   QLocalServer *m_guiDupeChecker = nullptr;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;

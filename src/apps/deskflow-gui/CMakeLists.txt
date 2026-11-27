@@ -18,6 +18,9 @@ if(WIN32)
 elseif(BUILD_OSX_BUNDLE)
   #setup our bundle plist file
   set(BUNDLE_EXECUTABLE_NAME "${target}")
+  if(BUILD_TAURI_UI)
+    set(BUNDLE_EXECUTABLE_NAME "${CMAKE_PROJECT_NAME}-desktop")
+  endif()
   set(BUNDLE_BUNDLE_NAME "${target}")
   set(BUNDLE_DISPLAY_NAME "${target}")
   set(BUNDLE_GUI_IDENTIFIER "${CMAKE_PROJECT_REV_FQDN}")
@@ -40,6 +43,16 @@ add_executable(${target} WIN32 MACOSX_BUNDLE
   ../res/deskflow.qrc
   deskflow-gui.cpp
 )
+target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/tauri-ui/native/TauriBridge.cpp)
+target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/tauri-ui/native)
+
+if(BUILD_TAURI_UI AND BUILD_OSX_BUNDLE)
+  # Make the Qt icon engine's runtime framework visible to macdeployqt with split Qt installations.
+  find_package(Qt6Svg QUIET)
+  if(TARGET Qt6::Svg)
+    target_link_libraries(${target} Qt6::Svg)
+  endif()
+endif()
 
 target_link_libraries(
   ${target}

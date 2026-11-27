@@ -43,8 +43,9 @@ CMakeFiles/*
 # vscode folder
 /.vscode
 
-# scripts folder
-/scripts
+# The npm package ships the existing desktop build entry point.
+/scripts/*
+!/scripts/desktop.mjs
 
 # Ai helperfilers
 **/[cC]laude.[mM][dD]

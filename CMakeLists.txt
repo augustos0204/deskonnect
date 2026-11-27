@@ -23,6 +23,7 @@ endif()
 
 #Project level options
 option(BUILD_INSTALLER "Build installer" ON)
+option(BUILD_TAURI_UI "Build the Tauri desktop interface alongside the Qt controller" OFF)
 option(ENABLE_COVERAGE "Enable test coverage" OFF)
 if(UNIX)
   if(APPLE)

@@ -58,7 +58,7 @@ void Logger::handleMessage(const QtMsgType type, const QString &fileLine, const 
   }
 
   QString typeString;
-  auto out = stdout;
+  auto out = m_infoStream;
   switch (mutatedType) {
   case QtDebugMsg:
     if (!m_guiDebug)

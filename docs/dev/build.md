@@ -35,6 +35,10 @@ Deskonnect supports the following CMake options:
 Example cmake configuration:
 `cmake -S. -Bbuild -DCMAKE_INSTALL_PREFIX=<INSTALLPREFIX>`
 
+### Optional Tauri desktop
+
+Configure with `-DBUILD_TAURI_UI=ON` and build the `deskonnect-desktop` target. This builds the Rust application, Qt controller, and core for the native host. The standard Qt build remains available. See the [desktop build guide](../../tauri-ui/README.md) and [discovery contract](server-discovery.md).
+
 ### Windows Configuration
 
  It is recommended to use vcpkg to install the dependencies. The first time you configure Deskonnect, all dependencies other than Qt will be built. If you don't want to use vcpkg, you must manually setup the dependencies. However, that will not be covered by this document.

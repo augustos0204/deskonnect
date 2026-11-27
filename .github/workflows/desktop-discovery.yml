@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+# SPDX-License-Identifier: MIT
+name: Desktop discovery
+on:
+  push:
+    paths: &discovery_paths
+      - 'tauri-ui/**'
+      - 'src/apps/**'
+      - 'src/lib/**'
+      - 'src/unittests/**'
+      - 'docs/dev/discovery-v1.schema.json'
+      - 'CMakeLists.txt'
+      - '.github/workflows/desktop-discovery.yml'
+  pull_request:
+    paths: *discovery_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.9.3'
+          cache: true
+      - name: Install native build dependencies
+        run: brew install ninja openssl@3
+      - name: Build the native core, Tauri controller and desktop
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TAURI_UI=ON -DBUILD_OSX_BUNDLE=OFF -DBUILD_INSTALLER=OFF -DSKIP_BUILD_TESTS=ON -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+          cmake --build build --parallel 4 --target deskonnect-desktop ServerDiscoveryTests
+      - name: Test the discovery protocol, CLI and native bridge
+        run: ctest --test-dir build/src/unittests -R Discovery --output-on-failure --no-tests=error
+      - name: Test the Rust consumer and web interface
+        run: |
+          cargo test --release --locked --manifest-path tauri-ui/src-tauri/Cargo.toml --target-dir build/tauri-ui/cargo
+          npm ci --prefix tauri-ui
+          npm test --prefix tauri-ui

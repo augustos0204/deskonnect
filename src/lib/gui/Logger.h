@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QObject>
+#include <cstdio>
 
 namespace deskflow::gui {
 
@@ -22,6 +23,10 @@ public:
   }
 
   void handleMessage(const QtMsgType type, const QString &fileLine, const QString &message);
+  void reserveStdoutForIpc()
+  {
+    m_infoStream = stderr;
+  }
 
 Q_SIGNALS:
   void newLine(const QString &line);
@@ -31,6 +36,7 @@ private:
   ~Logger() override;
   void settingChanged(const QString &key);
   bool m_guiDebug = false;
+  FILE *m_infoStream = stdout;
 };
 
 } // namespace deskflow::gui
