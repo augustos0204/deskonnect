@@ -10,15 +10,18 @@
 #include "net/NetworkAddress.h"
 #include "net/SocketException.h"
 
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+
+#include <memory>
+
 #include <QEventLoop>
 #include <QNetworkProxy>
 #include <QFile>
 #include <QJsonArray>
 #include <QSet>
-#include <QSslConfiguration>
-#include <QSslError>
-#include <QSslKey>
-#include <QSslSocket>
+#include <QTcpSocket>
+#include <QUrl>
 #include <QTimer>
 #include <QtEndian>
 
@@ -28,11 +31,89 @@ namespace {
 constexpr int maxSavedEndpoints = 32;
 constexpr int helloSize = 4 + 7 + 2 + 2;
 
-bool trusted(const QSslSocket &socket, const FingerprintDatabase &database)
+// Deskflow profiles trust the SHA-256 fingerprint of the leaf certificate.
+bool trusted(X509 *certificate, const FingerprintDatabase &database)
 {
-  const auto certificate = socket.peerCertificate();
-  return !certificate.isNull() &&
-         database.isTrusted({QCryptographicHash::Sha256, certificate.digest(QCryptographicHash::Sha256)});
+  unsigned char digest[EVP_MAX_MD_SIZE];
+  unsigned int length = 0;
+  return certificate && X509_digest(certificate, EVP_sha256(), digest, &length) == 1 &&
+         database.isTrusted({QCryptographicHash::Sha256, QByteArray(reinterpret_cast<const char *>(digest), length)});
+}
+
+struct ProbePolicy
+{
+  const FingerprintDatabase &pins;
+  bool local;
+  SSL_CTX *identity;
+};
+
+int verifyServer(X509_STORE_CTX *chain, void *arg)
+{
+  const auto &policy = *static_cast<ProbePolicy *>(arg);
+  // Local discovery can read the public greeting anonymously. Saved peers must match a pin.
+  return policy.local || trusted(X509_STORE_CTX_get0_cert(chain), policy.pins);
+}
+
+int selectClientIdentity(SSL *ssl, X509 **certificate, EVP_PKEY **key)
+{
+  const auto &policy = *static_cast<ProbePolicy *>(SSL_get_app_data(ssl));
+  if (!policy.identity || !trusted(SSL_get0_peer_certificate(ssl), policy.pins))
+    return 0;
+  *certificate = SSL_CTX_get0_certificate(policy.identity);
+  *key = SSL_CTX_get0_privatekey(policy.identity);
+  X509_up_ref(*certificate);
+  EVP_PKEY_up_ref(*key);
+  return 1;
+}
+
+// Pump OpenSSL through the existing asynchronous TCP socket. The same handshake
+// observes the server certificate and selects the identity, including on macOS.
+template<class OnHello>
+bool readTlsHello(QTcpSocket *socket, SSL_CTX *context, ProbePolicy &policy, const QString &host, OnHello onHello)
+{
+  auto ssl = std::shared_ptr<SSL>(SSL_new(context), SSL_free);
+  if (!ssl)
+    return false;
+  if (QHostAddress(host).isNull() && !SSL_set_tlsext_host_name(ssl.get(), QUrl::toAce(host).constData()))
+    return false;
+  BIO *input = BIO_new(BIO_s_mem());
+  BIO *output = BIO_new(BIO_s_mem());
+  if (!input || !output) {
+    BIO_free(input);
+    BIO_free(output);
+    return false;
+  }
+  SSL_set_bio(ssl.get(), input, output);
+  SSL_set_connect_state(ssl.get());
+  SSL_set_app_data(ssl.get(), &policy);
+  auto pump = [socket, ssl, input, output, onHello, hello = QByteArray()]() mutable {
+    const auto data = socket->readAll();
+    if (!data.isEmpty() && BIO_write(input, data.constData(), int(data.size())) != data.size()) {
+      socket->abort();
+      return;
+    }
+    while (hello.size() < helloSize) {
+      char bytes[helloSize];
+      ERR_clear_error();
+      const int received = SSL_read(ssl.get(), bytes, int(helloSize - hello.size()));
+      const int error = received > 0 ? SSL_ERROR_NONE : SSL_get_error(ssl.get(), received);
+      char outgoing[4096];
+      int size;
+      while ((size = BIO_read(output, outgoing, sizeof(outgoing))) > 0)
+        socket->write(outgoing, size);
+      if (received <= 0) {
+        if (error != SSL_ERROR_WANT_READ)
+          socket->abort();
+        return;
+      }
+      hello.append(bytes, received);
+    }
+    onHello(hello);
+  };
+  // readyRead owns the partial greeting; connected only produces the ClientHello.
+  QObject::connect(socket, &QTcpSocket::connected, socket, pump);
+  QObject::connect(socket, &QTcpSocket::readyRead, socket, pump);
+  return true;
 }
 
 QString protocolFromHello(const QByteArray &hello)
@@ -60,24 +141,31 @@ void probe(QJsonObject &result, const QList<Endpoint> &candidates, bool local)
   }
   const bool tls = Settings::value(Settings::Security::TlsEnabled).toBool();
   FingerprintDatabase database;
-  QSslConfiguration config = QSslConfiguration::defaultConfiguration();
+  using Context = std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)>;
+  Context context(nullptr, SSL_CTX_free), identity(nullptr, SSL_CTX_free);
+  ProbePolicy policy{database, local, nullptr};
   if (tls) {
     database.read(Settings::tlsTrustedServersDb());
     if (!local && database.fingerprints().isEmpty())
       return;
-    config.setProtocol(QSsl::TlsV1_2OrLater);
-    QFile pem(Settings::value(Settings::Security::Certificate).toString());
-    if (pem.open(QIODevice::ReadOnly)) {
-      const auto bytes = pem.readAll();
-      config.setLocalCertificate(QSslCertificate(bytes));
-      config.setPrivateKey(QSslKey(bytes, QSsl::Rsa));
+    context.reset(SSL_CTX_new(TLS_client_method()));
+    if (!context || !SSL_CTX_set_min_proto_version(context.get(), TLS1_2_VERSION))
+      return;
+    if (!database.fingerprints().isEmpty()) {
+      const auto pem = QFile::encodeName(Settings::value(Settings::Security::Certificate).toString());
+      identity.reset(SSL_CTX_new(TLS_client_method()));
+      if (identity)
+        SSL_CTX_set_default_passwd_cb(identity.get(), [](char *, int, int, void *) { return 0; });
+      if (identity && SSL_CTX_use_certificate_file(identity.get(), pem.constData(), SSL_FILETYPE_PEM) == 1 &&
+          SSL_CTX_use_PrivateKey_file(identity.get(), pem.constData(), SSL_FILETYPE_PEM) == 1 &&
+          SSL_CTX_check_private_key(identity.get()) == 1)
+        policy.identity = identity.get();
     }
+    SSL_CTX_set_verify(context.get(), SSL_VERIFY_PEER, nullptr);
+    SSL_CTX_set_cert_verify_callback(context.get(), verifyServer, &policy);
+    SSL_CTX_set_client_cert_cb(context.get(), selectClientIdentity);
   }
 
-  QSslConfiguration anonymous;
-  anonymous.setProtocol(QSsl::TlsV1_2OrLater);
-  anonymous.setPeerVerifyMode(QSslSocket::QueryPeer);
-  QList<Endpoint> pinned;
   constexpr int batchSize = 48;
   for (qsizetype first = 0; first < candidates.size(); first += batchSize) {
     int pending = 0;
@@ -85,49 +173,35 @@ void probe(QJsonObject &result, const QList<Endpoint> &candidates, bool local)
     for (const auto &[host, port] : candidates.sliced(first, qMin<qsizetype>(batchSize, candidates.size() - first))) {
       if (reported.contains({host, port}))
         continue;
-      auto *socket = new QSslSocket(&loop);
+      auto *socket = new QTcpSocket(&loop);
       socket->setProxy(QNetworkProxy::NoProxy);
-      socket->setReadBufferSize(helloSize);
-      ++pending;
+      socket->setReadBufferSize(tls ? 16384 : helloSize);
       QObject::connect(socket, &QAbstractSocket::stateChanged, &loop, [&](QAbstractSocket::SocketState state) {
         if (state == QAbstractSocket::UnconnectedState && --pending == 0)
           loop.quit();
       });
-      QObject::connect(socket, &QSslSocket::readyRead, &loop, [&, socket, host, port] {
-        if (socket->bytesAvailable() < helloSize)
-          return;
-        const auto protocol = protocolFromHello(socket->read(helloSize));
+      auto onHello = [&, socket, host, port](const QByteArray &hello) {
+        const auto protocol = protocolFromHello(hello);
         const auto address = socket->peerAddress().toString();
-        if (!protocol.isEmpty() && (!tls || (socket->isEncrypted() && (local || trusted(*socket, database)))) &&
-            !reported.contains({address, port})) {
+        if (!protocol.isEmpty() && !reported.contains({address, port})) {
           reported.insert({address, port});
           servers.append(QJsonObject{
               {"host", address}, {"port", port}, {"name", host}, {"protocol", protocol}, {"os", "unknown"}, {"tls", tls}
           });
         }
         socket->abort();
-      });
+      };
       if (tls) {
-        socket->setSslConfiguration(local ? anonymous : config);
-        if (local) {
-          // A server requiring a client certificate can be retried with the profile identity only if pinned.
-          const auto rememberPinned = [&, socket, host, port] {
-            if (trusted(*socket, database) && !pinned.contains({host, port}))
-              pinned.append({host, port});
-          };
-          QObject::connect(socket, &QSslSocket::peerVerifyError, &loop, rememberPinned);
-          QObject::connect(socket, &QSslSocket::encrypted, &loop, rememberPinned);
-          QObject::connect(socket, &QSslSocket::errorOccurred, &loop, rememberPinned);
-        } else {
-          QObject::connect(socket, &QSslSocket::sslErrors, &loop, [&, socket](const QList<QSslError> &errors) {
-            if (trusted(*socket, database))
-              socket->ignoreSslErrors(errors);
-          });
-        }
-        socket->connectToHostEncrypted(host, port);
+        if (!readTlsHello(socket, context.get(), policy, host, onHello))
+          continue;
       } else {
-        socket->connectToHost(host, port);
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, onHello] {
+          if (socket->bytesAvailable() >= helloSize)
+            onHello(socket->read(helloSize));
+        });
       }
+      ++pending;
+      socket->connectToHost(host, port);
     }
     if (pending) {
       QTimer::singleShot(1800, &loop, &QEventLoop::quit);
@@ -135,8 +209,6 @@ void probe(QJsonObject &result, const QList<Endpoint> &candidates, bool local)
     }
   }
   result.insert("servers", servers);
-  if (!pinned.isEmpty())
-    probe(result, pinned, false);
 }
 
 } // namespace

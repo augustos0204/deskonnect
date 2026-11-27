@@ -32,15 +32,24 @@ class ServerDiscoveryTests : public QObject
 {
   Q_OBJECT
 private Q_SLOTS:
+  void initTestCase()
+  {
+    if (qEnvironmentVariableIsSet("DESKONNECT_TEST_TLS_BACKEND"))
+      QVERIFY(QSslSocket::setActiveBackend(qEnvironmentVariable("DESKONNECT_TEST_TLS_BACKEND")));
+    qInfo() << QSslSocket::activeBackend() << QSslSocket::sslLibraryVersionString();
+  }
+
   void discoversUnsavedPeer_data()
   {
     QTest::addColumn<bool>("tls");
     QTest::addColumn<bool>("compatible");
     QTest::addColumn<bool>("mutual");
-    QTest::newRow("cleartext") << false << true << false;
-    QTest::newRow("self-signed TLS") << true << true << false;
-    QTest::newRow("mutual TLS with pinned server") << true << true << true;
-    QTest::newRow("unrelated service") << false << false << false;
+    QTest::addColumn<bool>("pinned");
+    QTest::newRow("cleartext") << false << true << false << false;
+    QTest::newRow("self-signed TLS") << true << true << false << false;
+    QTest::newRow("mutual TLS with pinned server") << true << true << true << true;
+    QTest::newRow("mutual TLS with different pin") << true << true << true << false;
+    QTest::newRow("unrelated service") << false << false << false << false;
   }
 
   void discoversUnsavedPeer()
@@ -48,11 +57,13 @@ private Q_SLOTS:
     QFETCH(bool, tls);
     QFETCH(bool, compatible);
     QFETCH(bool, mutual);
+    QFETCH(bool, pinned);
     QTemporaryDir profile;
     QVERIFY(profile.isValid());
     Settings::setSettingsFile(profile.filePath("deskflow.ini"));
     Settings::setValue(Settings::Security::TlsEnabled, tls);
 
+    QSslCertificate clientCertificate;
     QTcpServer plain;
     QSslServer secure;
     QTcpServer &peer = tls ? static_cast<QTcpServer &>(secure) : plain;
@@ -67,13 +78,22 @@ private Q_SLOTS:
       config.setPrivateKey(QSslKey(pem, QSsl::Rsa));
       config.setPeerVerifyMode(QSslSocket::VerifyNone);
       if (mutual) {
-        config.addCaCertificate(QSslCertificate(pem));
+        const auto clientPath = profile.filePath("client.pem");
+        deskflow::generatePemSelfSignedCert(clientPath);
+        QFile clientFile(clientPath);
+        QVERIFY(clientFile.open(QIODevice::ReadOnly));
+        clientCertificate = QSslCertificate(clientFile.readAll());
+        QVERIFY(!clientCertificate.isNull());
+        config.addCaCertificate(clientCertificate);
         config.setPeerVerifyMode(QSslSocket::VerifyPeer);
-        Settings::setValue(Settings::Security::Certificate, path);
+        Settings::setValue(Settings::Security::Certificate, clientPath);
         QVERIFY(QDir().mkpath(Settings::tlsDir()));
         QFile store(Settings::tlsTrustedServersDb());
         QVERIFY(store.open(QIODevice::WriteOnly));
-        store.write("v2:sha256:" + QSslCertificate(pem).digest(QCryptographicHash::Sha256).toHex() + "\n");
+        auto digest = QSslCertificate(pem).digest(QCryptographicHash::Sha256);
+        if (!pinned)
+          digest[0] ^= 1;
+        store.write("v2:sha256:" + digest.toHex() + "\n");
       }
       secure.setSslConfiguration(config);
     }
@@ -82,6 +102,8 @@ private Q_SLOTS:
     connect(&peer, &QTcpServer::pendingConnectionAvailable, this, [&] {
       ++connections;
       auto *socket = peer.nextPendingConnection();
+      if (mutual)
+        QCOMPARE(qobject_cast<QSslSocket *>(socket)->peerCertificate(), clientCertificate);
       QByteArray greeting = QByteArray::fromHex("0000000b") + (compatible ? "Barrier" : "Unknown") +
                             QByteArray::fromHex("00010008");
       socket->write(greeting.first(5));
@@ -92,10 +114,11 @@ private Q_SLOTS:
     network.setPrefixLength(30);
     QJsonObject result;
     deskflow::discovery::appendLocalServers(result, {network, network}, peer.serverPort());
-    QCOMPARE(connections, 1);
+    const bool accepted = !mutual || pinned;
+    QCOMPARE(connections, accepted ? 1 : 0);
     const auto rows = result.value("servers").toArray();
-    QCOMPARE(rows.size(), compatible ? 1 : 0);
-    if (compatible) {
+    QCOMPARE(rows.size(), compatible && accepted ? 1 : 0);
+    if (compatible && accepted) {
       const auto row = rows.first().toObject();
       QCOMPARE(row.value("host").toString(), QString("127.0.0.1"));
       QCOMPARE(row.value("protocol").toString(), QString("barrier"));
@@ -103,6 +126,13 @@ private Q_SLOTS:
       deskflow::discovery::appendLocalServers(result, {network}, peer.serverPort());
       QCOMPARE(connections, 1);
       QCOMPARE(result.value("servers").toArray(), rows);
+    }
+    if (mutual) {
+      Settings::setValue(Settings::Client::RemoteHost, "127.0.0.1");
+      Settings::setValue(Settings::Core::Port, peer.serverPort());
+      QJsonObject configured;
+      deskflow::discovery::appendConfiguredServers(configured);
+      QCOMPARE(configured.value("servers").toArray(), rows);
     }
   }
 
