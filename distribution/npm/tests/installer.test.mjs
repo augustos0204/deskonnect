@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, installTools, manifestFor, rustTools, systemRequirements } from '../install.mjs';
+import { atLeast, deliver, download, installTools, manifestFor, rustTools, setupLogger, systemRequirements } from '../install.mjs';
 
 async function sandbox(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'deskonnect test-'));
@@ -53,7 +53,11 @@ test('validates downloaded bytes before they may be extracted', async t => {
   const dir = await sandbox(t);
   const bytes = Buffer.from('portable');
   const asset = {url: 'https://example.org/tool', sha256: createHash('sha256').update(bytes).digest('hex')};
-  await download(asset, path.join(dir, 'good'), () => new Response(bytes));
+  const progress = [];
+  await download(asset, path.join(dir, 'good'),
+    () => new Response(bytes, {headers: {'Content-Length': String(bytes.length)}}),
+    (received, total) => progress.push([received, total]));
+  assert.deepEqual(progress.at(-1), [bytes.length, bytes.length]);
   assert.deepEqual(await readFile(path.join(dir, 'good')), bytes);
   await assert.rejects(download(asset, path.join(dir, 'bad'), () => new Response('wrong')), /SHA-256/);
   await assert.rejects(download(asset, path.join(dir, '404'), () => new Response('', {status: 404})), /404/);
@@ -128,4 +132,47 @@ test('official portable toolchain builds a Rust program', {
     '[package]\nname="hello"\nversion="0.1.0"\nedition="2021"\n[[bin]]\nname="hello"\npath="main.rs"\n');
   const result = execFileSync('cargo', ['run', '--quiet', '--offline'], {cwd: dir, env, encoding: 'utf8'});
   assert.equal(result.trim(), 'portable');
+});
+
+test('selects a single panel or plain output for the terminal', () => {
+  for (const [isTTY, columns, env, panel, color] of [
+    [true, 80, {}, true, true], [true, 80, {NO_COLOR: ''}, true, false],
+    [true, 80, {TERM: 'dumb'}, false, false], [true, 80, {CI: '1'}, false, false],
+    [false, 80, {}, false, false], [true, 32, {}, false, false]
+  ]) {
+    let text = '';
+    const log = setupLogger({isTTY, columns, rows: 28, write(chunk) { text += chunk; }}, env);
+    log.banner();
+    log.next();
+    log.fail(new Error('falha de teste'));
+    assert.equal(log.interactive, panel);
+    assert.equal(/\x1b\[[\d;]+m/.test(text), color);
+    assert.equal(text.includes('\x1b[?1049l'), panel);
+    assert.match(text, /Verificando o ambiente/);
+    assert.match(text, /falha de teste/);
+    if (!panel) assert.ok(!text.includes('\x1b'));
+  }
+});
+
+test('refreshes the last five build lines inside one window and restores the terminal', async () => {
+  let text = '';
+  const log = setupLogger({isTTY: true, columns: 80, rows: 26, write(chunk) { text += chunk; }}, {NO_COLOR: ''});
+  log.banner();
+  try {
+    for (let i = 0; i < 4; i++) log.next();
+    for (let i = 0; i < 8; i++) log.output('compile ' + i);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const frame = text.split('\x1b[H').at(-1);
+    assert.equal(frame.match(/Deskonnect/g)?.length, 1);
+    assert.match(frame, /Saída da compilação/);
+    assert.match(frame, /3 de 5 concluídas/);
+    assert.doesNotMatch(frame, /compile 2/);
+    assert.match(frame, /compile 3/);
+    assert.match(frame, /compile 7/);
+    assert.equal(text.split('\x1b[?1049h').length, 2);
+  } finally {
+    log.next();
+    log.success('/destino');
+  }
+  assert.match(text.split('\x1b[?1049l').at(-1), /Instalação concluída/);
 });

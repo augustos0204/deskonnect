@@ -36,11 +36,15 @@ test('npm install runs preflight and builds the shipped source in isolation', {
   await writeFile(toolchain, 'set(CMAKE_DISABLE_FIND_PACKAGE_Qt6 TRUE)\nset(CMAKE_DISABLE_FIND_PACKAGE_OpenSSL TRUE)\n');
   const failed = install(consumer, {...env, CMAKE_TOOLCHAIN_FILE: toolchain});
   assert.notEqual(failed.status, 0);
+  assert.match(failed.stdout + failed.stderr, /ERRO +Deskonnect \/ Verificando ferramentas e SDKs/);
+  assert.doesNotMatch(failed.stdout + failed.stderr, /Instalação concluída/);
   assert.match(failed.stdout + failed.stderr, /Qt >= 6.7, componente Widgets/);
   assert.match(failed.stdout + failed.stderr, /OpenSSL >= 3/);
 
   const result = install(consumer, env);
   assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /\[#####\] +Instalação concluída/);
+  assert.match(result.stdout + result.stderr, /Augustos0204 e a NoctaCore/);
   const mac = process.platform === 'darwin';
   const bundle = path.join(consumer, mac ? 'Deskonnect.app' : 'Deskonnect');
   const bin = path.join(bundle, mac ? 'Contents/MacOS' : process.platform === 'win32' ? '' : 'bin');

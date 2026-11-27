@@ -20,6 +20,7 @@
   },
   "files": [
     "install.mjs",
+    "setup-ui.mjs",
     "manifests",
     "probe",
     "source.tar.gz",

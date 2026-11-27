@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { setupLogger } from './setup-ui.mjs';
+export { setupLogger };
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
 import { access, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -9,12 +12,26 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 
 const here = import.meta.dirname;
+async function command(cmd, args, env, cwd, log) {
+  if (!log?.interactive) return run(cmd, args, env, cwd);
+  const child = spawn(cmd, args, {env, cwd, stdio: ['inherit', 'pipe', 'pipe']});
+  for (const input of [child.stdout, child.stderr])
+    createInterface({input, crlfDelay: Infinity}).on('line', line => log.output(line));
+  await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(cmd + ' terminou com ' + (signal || 'código ' + code)));
+    });
+  });
+}
+
 function run(command, args, env, cwd, capture = false) {
   const r = spawnSync(command, args, {
     env, cwd, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit', maxBuffer: 8 * 1024 * 1024
   });
   if (r.error || r.status !== 0)
-    throw new Error([command, ...args].join(' ') + ': ' + (r.error?.message ?? r.stderr ?? r.signal ?? r.status));
+    throw new Error([command, ...args].join(' ') + ': ' + (r.error?.message || r.stderr?.trim() || (r.signal ? 'sinal ' + r.signal : 'código de saída ' + r.status)));
   return capture ? r.stdout + r.stderr : '';
 }
 
@@ -65,7 +82,7 @@ export function systemRequirements(os, env, probe = output) {
   return missing;
 }
 
-export async function download(asset, filename, fetchAsset = fetch) {
+export async function download(asset, filename, fetchAsset = fetch, onProgress) {
   const url = new URL(asset.url);
   if (url.protocol !== 'https:' || !/^[a-f0-9]{64}$/.test(asset.sha256))
     throw new Error('URL ou SHA-256 inválido no manifesto.');
@@ -73,19 +90,35 @@ export async function download(asset, filename, fetchAsset = fetch) {
   if (!response.ok || !response.body || (response.url && !response.url.startsWith('https://')))
     throw new Error('Falha no download de ' + url + ' (HTTP ' + response.status + ')');
   const hash = createHash('sha256');
+  const total = response.headers.get('content-encoding') ? 0 : Number(response.headers.get('content-length'));
+  let received = 0;
   await pipeline(response.body, async function* (chunks) {
-    for await (const chunk of chunks) { hash.update(chunk); yield chunk; }
+    for await (const chunk of chunks) {
+      hash.update(chunk);
+      received += chunk.length;
+      onProgress?.(received, total);
+      yield chunk;
+    }
   }, createWriteStream(filename, {flags: 'wx'}));
   if (hash.digest('hex') !== asset.sha256) throw new Error('SHA-256 incorreto: ' + url);
 }
 
-async function extractTool(asset, dir, env, extractor) {
+async function extractTool(asset, dir, env, extractor, log) {
   await mkdir(dir);
-  const archive = path.join(dir, path.basename(new URL(asset.url).pathname));
-  console.log('Baixando ' + asset.url);
-  await download(asset, archive);
-  if (extractor === 'tar') run('tar', ['-xf', archive], env, dir);
-  else run('cmake', ['-E', 'tar', 'xf', archive], env, dir);
+  const name = path.basename(new URL(asset.url).pathname);
+  const archive = path.join(dir, name);
+  if (log) log.output('Baixando ' + name);
+  else console.error('Baixando ' + name);
+  let lastUpdate = 0;
+  await download(asset, archive, fetch, log?.interactive ? (received, total) => {
+    const now = Date.now();
+    if (now - lastUpdate < 500 && received !== total) return;
+    lastUpdate = now;
+    const percent = total > 0 ? Math.min(100, Math.floor(100 * received / total)) + '%  ' : '';
+    log.output(percent + (received / 1048576).toFixed(1) + ' MiB  ' + name);
+  } : undefined);
+  if (extractor === 'tar') await command('tar', ['-xf', archive], env, dir, log);
+  else await command('cmake', ['-E', 'tar', 'xf', archive], env, dir, log);
   await rm(archive);
 }
 
@@ -104,14 +137,14 @@ export async function installTools(manifest, work, env, extract = extractTool) {
   }
 }
 
-export async function rustTools(manifest, work, env) {
+export async function rustTools(manifest, work, env, log) {
   const rust = output('rustc', ['-vV'], env);
   if (rust?.includes('host: ' + manifest.host) && atLeast(rust, '1.90') && atLeast(output('cargo', ['--version'], env), '1.90'))
     return;
   const prefix = path.join(work, 'rust');
   for (const [index, asset] of manifest.rust.entries()) {
     const dir = path.join(work, 'component-' + index);
-    await extractTool(asset, dir, env, 'cmake');
+    await extractTool(asset, dir, env, 'cmake', log);
     // Official standalone archives put the relocatable prefix inside their component directory.
     await cp(path.join(dir, asset.component), prefix, {recursive: true, verbatimSymlinks: true});
     await rm(dir, {recursive: true});
@@ -157,10 +190,12 @@ export async function deliver(source, destination, name) {
     // Preserve the previous copy if even rollback fails.
     if (!previous || !existsSync(path.join(lock, 'previous'))) await rm(lock, {recursive: true, force: true});
   }
-  console.log('Deskonnect instalado em ' + target);
+  return target;
 }
 
-async function main() {
+async function main(log) {
+  log.banner();
+  log.next();
   if (Number(process.versions.node.split('.')[0]) < 22)
     throw new Error('O instalador requer Node.js 22 ou superior.');
   const os = process.platform;
@@ -175,12 +210,13 @@ async function main() {
     env.CC ||= 'cl';
     env.CXX ||= 'cl';
   }
+  log.next();
   const missing = systemRequirements(os, env);
   const work = await mkdtemp(path.join(tmpdir(), 'deskonnect-install-'));
   try {
     if (missing.length === 0 || (atLeast(output('cmake', ['--version'], env), '3.24')
                                  && atLeast(output('ninja', ['--version'], env), '1.10'))) {
-      await installTools(manifest, work, env);
+      await installTools(manifest, work, env, (...args) => extractTool(...args, log));
       const probe = spawnSync('cmake', ['-S', path.join(here, 'probe'), '-B', path.join(work, 'probe')], {env, encoding: 'utf8'});
       const report = (probe.stdout || '') + (probe.stderr || '');
       missing.push(...Array.from(report.matchAll(/^-- MISSING: (.+)$/gm), match => match[1]));
@@ -189,16 +225,19 @@ async function main() {
       missing.push('A verificação do SDK Qt e do OpenSSL será concluída após corrigir os requisitos acima.');
     }
     if (missing.length) throw new Error('Pré-requisitos para ' + os + '/' + process.arch + ':\n- ' + missing.join('\n- '));
-    await rustTools(manifest, work, env);
+    await rustTools(manifest, work, env, log);
+    log.next();
     const source = path.join(work, 'source');
     await mkdir(source);
-    run('tar', ['-xzf', path.join(here, 'source.tar.gz')], env, source);
+    await command('tar', ['-xzf', path.join(here, 'source.tar.gz')], env, source, log);
+    log.next();
     if (os === 'linux') {
       const include = path.join(here, 'probe', 'linux-x11.cmake');
-      run(process.execPath, [process.env.npm_execpath, 'run', 'configure', '--',
-        '-DCMAKE_PROJECT_deskonnect_INCLUDE=' + include], env, source);
+      await command(process.execPath, [process.env.npm_execpath, 'run', 'configure', '--',
+        '-DCMAKE_PROJECT_deskonnect_INCLUDE=' + include], env, source, log);
     }
-    run(process.execPath, [process.env.npm_execpath, 'run', 'build'], env, source);
+    await command(process.execPath, [process.env.npm_execpath, 'run', 'build'], env, source, log);
+    log.next();
     const bundle = os === 'darwin';
     const prefix = path.join(source, 'build/desktop/npm', bundle ? 'Deskonnect.app' : '');
     const bin = path.join(prefix, bundle ? 'Contents/MacOS' : os === 'linux' ? 'bin' : '');
@@ -206,11 +245,13 @@ async function main() {
     if (os === 'win32') executables.push('deskonnect-daemon');
     for (const name of executables)
       await access(path.join(bin, name + (os === 'win32' ? '.exe' : '')));
-    await deliver(prefix, destination, bundle ? 'Deskonnect.app' : 'Deskonnect');
+    return await deliver(prefix, destination, bundle ? 'Deskonnect.app' : 'Deskonnect');
   } finally {
     await rm(work, {recursive: true, force: true});
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href)
-  main().catch(error => { console.error('Deskonnect: ' + error.message); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const log = setupLogger();
+  main(log).then(target => log.success(target)).catch(error => { log.fail(error); process.exitCode = 1; });
+}

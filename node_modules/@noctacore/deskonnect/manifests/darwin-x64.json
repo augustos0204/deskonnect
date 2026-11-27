@@ -1,0 +1,30 @@
+{
+  "host": "x86_64-apple-darwin",
+  "cmake": {
+    "url": "https://github.com/Kitware/CMake/releases/download/v3.31.12/cmake-3.31.12-macos-universal.tar.gz",
+    "sha256": "799af7fd545db9bf1b9cfe72f8095880e727a2d4e0df0e3dffc3bc7b95c2d3b0",
+    "bin": "cmake-3.31.12-macos-universal/CMake.app/Contents/bin"
+  },
+  "ninja": {
+    "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-mac.zip",
+    "sha256": "da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9",
+    "bin": "."
+  },
+  "rust": [
+    {
+      "url": "https://static.rust-lang.org/dist/2026-04-16/rustc-1.95.0-x86_64-apple-darwin.tar.xz",
+      "sha256": "33db457715446a69ed6f69f78f5fbb9ca8e17a16585d1d7a0060479bfe4c7afc",
+      "component": "rustc-1.95.0-x86_64-apple-darwin/rustc"
+    },
+    {
+      "url": "https://static.rust-lang.org/dist/2026-04-16/cargo-1.95.0-x86_64-apple-darwin.tar.xz",
+      "sha256": "e2e1131ade2dddc0d779e0ab3a6a990085c7a654951235742823c3a1ce0f190f",
+      "component": "cargo-1.95.0-x86_64-apple-darwin/cargo"
+    },
+    {
+      "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-x86_64-apple-darwin.tar.xz",
+      "sha256": "2be13c14122b8d4d09b7f7c434fca9ae7215ec72049944189c88c4d9128ce504",
+      "component": "rust-std-1.95.0-x86_64-apple-darwin/rust-std-x86_64-apple-darwin"
+    }
+  ]
+}

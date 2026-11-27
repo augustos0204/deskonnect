@@ -1,0 +1,30 @@
+{
+  "host": "aarch64-pc-windows-msvc",
+  "cmake": {
+    "url": "https://github.com/Kitware/CMake/releases/download/v3.31.12/cmake-3.31.12-windows-arm64.zip",
+    "sha256": "e4160c1842dea858ad376ff2ec17587104515b51714eca5963b8bdd798105553",
+    "bin": "cmake-3.31.12-windows-arm64/bin"
+  },
+  "ninja": {
+    "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-winarm64.zip",
+    "sha256": "fb959b674970e36a7c9a23191524b80fb5298fc71fc98bfa42456bcc0a8dfb2f",
+    "bin": "."
+  },
+  "rust": [
+    {
+      "url": "https://static.rust-lang.org/dist/2026-04-16/rustc-1.95.0-aarch64-pc-windows-msvc.tar.xz",
+      "sha256": "0dbec9739b93427ccdd3948c3b1f83cec42e4c9545d930a8d1e1464ff4092c5f",
+      "component": "rustc-1.95.0-aarch64-pc-windows-msvc/rustc"
+    },
+    {
+      "url": "https://static.rust-lang.org/dist/2026-04-16/cargo-1.95.0-aarch64-pc-windows-msvc.tar.xz",
+      "sha256": "e645b30fa035a18aa12d28b699052014c7efa9dd4a33dabd223f0d16b5fa28e8",
+      "component": "cargo-1.95.0-aarch64-pc-windows-msvc/cargo"
+    },
+    {
+      "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-pc-windows-msvc.tar.xz",
+      "sha256": "be21b5a8a71c49b4dcbc19956233b0de7bfda3ee3c8a199148299f867e95cb42",
+      "component": "rust-std-1.95.0-aarch64-pc-windows-msvc/rust-std-aarch64-pc-windows-msvc"
+    }
+  ]
+}

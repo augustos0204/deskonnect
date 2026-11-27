@@ -12,7 +12,7 @@ if (option !== undefined && (option !== '--stage' || !directory || process.argv.
 const stage = directory ? path.resolve(directory) : mkdtempSync(path.join(tmpdir(), 'deskonnect-pack-'));
 if (directory) mkdirSync(stage);
 try {
-  for (const file of ['install.mjs', 'manifests', 'probe', 'package.json', 'README.md'])
+  for (const file of ['install.mjs', 'setup-ui.mjs', 'manifests', 'probe', 'package.json', 'README.md'])
     cpSync(path.join(here, file), path.join(stage, file), { recursive: true });
   for (const file of ['LICENSE', 'LICENSES'])
     cpSync(path.join(root, file), path.join(stage, file), { recursive: true });
