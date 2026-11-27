@@ -34,6 +34,9 @@ jobs:
         run: |
           mkdir -p dist
           node distribution/npm/pack.mjs --stage dist/npm-release
+          node -e 'const pkg = require("./dist/npm-release/package.json");
+            require("node:assert/strict").equal(pkg.repository.url, `git+${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}.git`,
+              "repository.url do pacote deve corresponder ao repositório do workflow");'
       - name: Calcular versão, criar tag e publicar
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

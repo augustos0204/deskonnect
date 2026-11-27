@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/augustos0204/deskflow.git",
+    "url": "git+https://github.com/augustos0204/deskonnect.git",
     "directory": "distribution/npm"
   },
   "publishConfig": {

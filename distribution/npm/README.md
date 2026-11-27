@@ -35,7 +35,7 @@ Se houver uma interrupção abrupta durante a cópia final, a pasta `.deskonnect
    ```
 
 3. Depois de confirmar a versão `0.1.0` no registro, marque o **mesmo commit usado para gerar o pacote** com `git tag deskonnect-v0.1.0` e envie a tag com `git push origin deskonnect-v0.1.0`.
-4. Em npmjs.com, abra **@noctacore/deskonnect → Settings → Trusted Publisher → GitHub Actions**. Informe usuário **augustos0204**, repositório **deskflow**, workflow **npm-release.yml**, deixe o ambiente em branco e habilite **npm publish**. Configure o vínculo quando a próxima versão estiver pronta. O npm exige a primeira publicação pelo vínculo em até dois dias.
+4. Em npmjs.com, abra **@noctacore/deskonnect → Settings → Trusted Publisher → GitHub Actions**. Informe usuário **augustos0204**, repositório **deskonnect**, workflow **npm-release.yml**, deixe o ambiente em branco e habilite **npm publish**. Configure o vínculo quando a próxima versão estiver pronta. O npm exige a primeira publicação pelo vínculo em até dois dias.
 
 ## Próximas versões
 
