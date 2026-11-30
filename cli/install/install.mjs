@@ -356,6 +356,7 @@ export async function installDeskonnect(log) {
     env.CXX ||= 'cl';
   }
   const missing = systemRequirements(os, env);
+  const windowsToolsReady = os === 'win32' && missing.length === 0;
   const work = await mkdtemp(path.join(tmpdir(), 'deskonnect-install-'));
   try {
     if (missing.length === 0 || (atLeast(output('cmake', ['--version'], env), '3.24')
@@ -368,7 +369,12 @@ export async function installDeskonnect(log) {
     } else {
       missing.push('A verificação do SDK Qt e do OpenSSL será concluída após corrigir os requisitos acima.');
     }
-    if (missing.length) throw new Error('Pré-requisitos para ' + os + '/' + process.arch + ':\n- ' + missing.join('\n- '));
+    if (missing.length) {
+      const heading = windowsToolsReady ? 'MSVC e Windows SDK disponíveis. Faltam requisitos para compilar o aplicativo:' :
+        'Pré-requisitos para ' + os + '/' + process.arch + ':';
+      throw new Error(heading + '\n- ' + missing.join('\n- ') +
+        (os === 'win32' ? '\nDepois de configurar o ambiente, repita npx deskonnect install.' : ''));
+    }
     await rustTools(manifest, work, env, log);
     log.next();
     const source = packaged ? path.join(work, 'source') : checkout;

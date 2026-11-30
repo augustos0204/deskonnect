@@ -43,8 +43,13 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
   assert.notEqual(failed.status, 0);
   assert.match(failed.stdout + failed.stderr, /ERRO +Deskonnect \/ Verificando ferramentas e SDKs/);
   assert.doesNotMatch(failed.stdout + failed.stderr, /Instalação concluída/);
-  assert.match(failed.stdout + failed.stderr, /Qt >= 6.7, componente Widgets/);
-  assert.match(failed.stdout + failed.stderr, /OpenSSL >= 3/);
+  if (process.platform === 'win32') {
+    assert.match(failed.stdout + failed.stderr, /Qt 6.7\+ para MSVC: componentes não encontrados: .*Widgets/);
+    assert.match(failed.stdout + failed.stderr, /OpenSSL 3 de desenvolvimento não encontrado/);
+  } else {
+    assert.match(failed.stdout + failed.stderr, /Qt >= 6.7, componente Widgets/);
+    assert.match(failed.stdout + failed.stderr, /OpenSSL >= 3/);
+  }
 
   const result = install(env);
   assert.equal(result.status, 0, result.stdout + result.stderr);
