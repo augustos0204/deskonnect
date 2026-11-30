@@ -386,7 +386,7 @@ export async function installDeskonnect(log) {
       missing.push('A verificação do SDK Qt e do OpenSSL será concluída após corrigir os requisitos acima.');
     }
     if (missing.length) {
-      const heading = windowsToolsReady ? 'MSVC e Windows SDK disponíveis. Faltam requisitos para compilar o aplicativo:' :
+      const heading = windowsToolsReady ? 'MSVC e Windows SDK disponíveis. Confira os requisitos locais abaixo. Qt e OpenSSL precisam ser instalados separadamente:' :
         'Pré-requisitos para ' + os + '/' + process.arch + ':';
       throw new Error(heading + '\n- ' + missing.join('\n- ') +
         (os === 'win32' ? '\nDepois de configurar o ambiente, repita npx deskonnect install.' : ''));
