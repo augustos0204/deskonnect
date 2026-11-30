@@ -9,6 +9,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 const here = import.meta.dirname;
+const windowsSetupCommand = 'deskonnect prepare-windows';
 async function command(cmd, args, env, cwd, log) {
   if (!log?.interactive) return run(cmd, args, env, cwd);
   const child = spawn(cmd, args, {env, cwd, stdio: ['inherit', 'pipe', 'pipe']});
@@ -63,42 +64,101 @@ function windowsToolGaps(env, arch, probe) {
   return missing;
 }
 
+function visualStudioInstallerDir(env) {
+  const programFiles = env['ProgramFiles(x86)'] || env.ProgramFiles;
+  return programFiles && path.win32.join(programFiles, 'Microsoft Visual Studio', 'Installer');
+}
+
+function visualStudioPaths(env, execute) {
+  const locatorArgs = ['-products', '*', '-sort', '-utf8', '-property', 'installationPath'];
+  const installer = visualStudioInstallerDir(env);
+  const locators = ['vswhere.exe'];
+  if (installer) locators.unshift(path.win32.join(installer, 'vswhere.exe'));
+  for (const locator of locators) {
+    const result = execute(locator, locatorArgs, {env, encoding: 'utf8', windowsHide: true});
+    if (result.status === 0)
+      return result.stdout.split(/\r?\n/).map(line => line.trim()).filter(path.win32.isAbsolute);
+  }
+  return [];
+}
+
 export function windowsBuildEnvironment(env, arch, probe = output, execute = spawnSync) {
   if (!['x64', 'arm64'].includes(arch)) throw new Error('Arquitetura Windows sem manifesto: ' + arch);
   let best = env;
   let gaps = windowsToolGaps(env, arch, probe).length;
   if (!gaps) return best;
 
-  const locatorArgs = ['-products', '*', '-sort', '-utf8', '-property', 'installationPath'];
-  const programFiles = env['ProgramFiles(x86)'] || env.ProgramFiles;
-  const locators = ['vswhere.exe'];
-  if (programFiles)
-    locators.unshift(path.win32.join(programFiles, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe'));
-  for (const locator of locators) {
-    const result = execute(locator, locatorArgs, {env, encoding: 'utf8', windowsHide: true});
+  for (const root of visualStudioPaths(env, execute)) {
+    // Keep installation paths out of cmd syntax. /u preserves Unicode in the output of SET.
+    const cwd = path.win32.join(root, 'Common7', 'Tools');
+    const result = execute(env.ComSpec || 'cmd.exe',
+      ['/d', '/u', '/v:off', '/c', 'call .\\VsDevCmd.bat -no_logo -arch=' + arch + ' >nul & set'],
+      {env, cwd, encoding: 'utf16le', windowsVerbatimArguments: true, windowsHide: true});
     if (result.status !== 0) continue;
-    for (const root of result.stdout.trim().split(/\r?\n/).filter(Boolean)) {
-      // Keep installation paths out of cmd syntax. /u preserves Unicode in the output of SET.
-      const cwd = path.win32.join(root, 'Common7', 'Tools');
-      const result = execute(env.ComSpec || 'cmd.exe',
-        ['/d', '/u', '/v:off', '/c', 'call .\\VsDevCmd.bat -no_logo -arch=' + arch + ' >nul & set'],
-        {env, cwd, encoding: 'utf16le', windowsVerbatimArguments: true, windowsHide: true});
-      if (result.status !== 0) continue;
-      const candidate = Object.fromEntries(result.stdout.split(/\r?\n/).flatMap(line => {
-        const split = line.indexOf('=');
-        return split > 0 ? [[line.slice(0, split), line.slice(split + 1)]] : [];
-      }));
-      if (candidate.VSCMD_ARG_TGT_ARCH !== arch) continue;
-      const remaining = windowsToolGaps(candidate, arch, probe).length;
-      if (remaining < gaps) {
-        best = candidate;
-        gaps = remaining;
-        if (!gaps) return best;
-      }
+    const candidate = Object.fromEntries(result.stdout.split(/\r?\n/).flatMap(line => {
+      const split = line.indexOf('=');
+      return split > 0 ? [[line.slice(0, split), line.slice(split + 1)]] : [];
+    }));
+    if (candidate.VSCMD_ARG_TGT_ARCH !== arch) continue;
+    const remaining = windowsToolGaps(candidate, arch, probe).length;
+    if (remaining < gaps) {
+      best = candidate;
+      gaps = remaining;
+      if (!gaps) return best;
     }
-    break;
   }
   return best;
+}
+
+export function prepareWindowsBuildTools(env, arch, probe = output, execute = spawnSync) {
+  const check = () => windowsToolGaps(windowsBuildEnvironment(env, arch, probe, execute), arch, probe);
+  if (!check().length) return;
+
+  const compiler = arch === 'arm64' ? 'ARM64' : 'x86.x64';
+  const components = [
+    '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+    '--add', 'Microsoft.VisualStudio.Component.VC.Tools.' + compiler,
+    '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100',
+  ];
+  const [installation] = visualStudioPaths(env, execute);
+  let result;
+  if (installation) {
+    const installer = visualStudioInstallerDir(env);
+    if (!installer) throw new Error('Não foi possível localizar setup.exe do Visual Studio Installer.');
+    const powershell = path.win32.join(env.SystemRoot || 'C:\\Windows',
+      'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const setupArgs = ['modify', '--installPath', '"' + path.win32.resolve(installation) + '"',
+      ...components, '--passive', '--norestart'];
+    // Keep the local installation path out of PowerShell source and wait for the elevated installer.
+    result = execute(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference = 'Stop'; " +
+      '$process = Start-Process -FilePath $env:DESKONNECT_VS_SETUP -ArgumentList $env:DESKONNECT_VS_ARGS ' +
+      '-WorkingDirectory $env:SystemRoot -Verb RunAs -Wait -PassThru; exit $process.ExitCode'], {
+      env: {...env, DESKONNECT_VS_SETUP: path.win32.join(installer, 'setup.exe'),
+        DESKONNECT_VS_ARGS: setupArgs.join(' ')},
+      stdio: 'inherit',
+    });
+  } else {
+    const winget = env.LOCALAPPDATA
+      ? path.win32.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe')
+      : 'winget.exe';
+    result = execute(winget, ['install', '--id', 'Microsoft.VisualStudio.2022.BuildTools',
+      '--exact', '--source', 'winget', '--no-upgrade',
+      '--override', ['--wait', '--passive', '--norestart', ...components].join(' '),
+      '--accept-package-agreements', '--accept-source-agreements'], {env, stdio: 'inherit'});
+    if (result.error?.code === 'ENOENT')
+      throw new Error('WinGet indisponível. Instale ou habilite o App Installer do Windows e tente novamente.');
+  }
+
+  const status = result.status >>> 0;
+  if (result.status === 3010 || status === 0x8a150109 || status === 0x8a15010a)
+    throw new Error('Reinicie o Windows e execute a preparação novamente.');
+  if (result.error || result.status !== 0)
+    throw new Error('Falha ao configurar os Build Tools: ' +
+      (result.error?.message || result.signal || 'código ' + result.status));
+
+  const missing = check();
+  if (missing.length) throw new Error(missing.join('\n'));
 }
 
 export function systemRequirements(os, env, probe = output) {
@@ -111,7 +171,11 @@ export function systemRequirements(os, env, probe = output) {
     check('xcrun', ['--sdk', 'macosx', '--show-sdk-path'], 'SDK macOS: execute xcode-select --install.');
     check('xcrun', ['--find', 'clang++'], 'Clang C++: instale as Xcode Command Line Tools.');
   } else if (os === 'win32') {
-    missing.push(...windowsToolGaps(env, process.arch, probe));
+    const gaps = windowsToolGaps(env, process.arch, probe);
+    if (gaps.length) {
+      gaps[gaps.length - 1] += '\nPara instalar os componentes do Visual Studio, execute no PowerShell:\n' + windowsSetupCommand;
+      missing.push(...gaps);
+    }
   } else {
     check(env.CC || 'cc', ['--version'], 'Compilador C: instale a toolchain de desenvolvimento.');
     check(env.CXX || 'c++', ['--version'], 'Compilador C++20: instale GCC ou Clang.');

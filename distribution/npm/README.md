@@ -13,6 +13,18 @@ O fonte acompanha o pacote. A instalação seleciona um manifesto por sistema e 
 
 O SDK Qt 6.7+ (Core, Widgets, Network, LinguistTools), OpenSSL 3 de desenvolvimento e um compilador C++20 devem estar disponíveis para a arquitetura local. Para SDKs fora dos caminhos padrão, exporte CMAKE_PREFIX_PATH e OPENSSL_ROOT_DIR. No macOS são necessários o SDK/Clang das Command Line Tools e macdeployqt. No Windows, execute o comando em um PowerShell comum. O instalador aproveita um ambiente MSVC ativo ou localiza o Visual Studio/Build Tools com vswhere e carrega VsDevCmd para a arquitetura do Node. Se necessário, abra o [Visual Studio Installer](https://visualstudio.microsoft.com/visual-cpp-build-tools/), selecione “Desenvolvimento para desktop com C++”, as ferramentas MSVC para sua arquitetura e o Windows SDK em “Componentes individuais”. O [Windows SDK](https://developer.microsoft.com/en-us/windows/downloads/windows-sdk/) também tem instalador próprio. O build ainda requer windeployqt e tar do Windows. No Linux com glibc são necessários Qt DBus, GTK 3, WebKitGTK 4.1, X11, libei, libportal, xkbcommon e os respectivos pacotes de desenvolvimento. O instalador informa os requisitos ausentes. A configuração do projeto verifica o SDK e as bibliotecas antes de compilar.
 
+## Preparar os Build Tools no Windows
+
+Se faltarem o MSVC ou o Windows SDK, instale a CLI e execute no PowerShell:
+
+```powershell
+npx deskonnect prepare-windows
+```
+
+O comando usa a arquitetura do Node (x64 ou ARM64). Se já houver um ambiente compatível, ele termina sem instalar nada. Se encontrar uma instalação do Visual Studio, adiciona os componentes C++ e o Windows SDK à instância localizada pelo `vswhere`. Em uma máquina sem Visual Studio, usa o WinGet para instalar o Visual Studio 2022 Build Tools e aceitar os termos do pacote e da fonte. O Windows pode pedir elevação. Se houver solicitação de reinicialização, reinicie e execute o comando novamente.
+
+Depois que o comando confirmar a disponibilidade do MSVC e do Windows SDK, execute `npx deskonnect install`. Qt, `windeployqt`, OpenSSL e `tar` precisam estar disponíveis separadamente.
+
 ## Preparar a distribuição
 
 A partir da raiz, execute `node distribution/npm/pack.mjs`. O comando empacota a CLI de `cli/` e os fontes do aplicativo em `noctacore-deskonnect-0.1.0.tgz`. Em uma pasta separada, teste com `npm i /caminho/noctacore-deskonnect-0.1.0.tgz` e `npx deskonnect install`. Publique **o .tgz gerado** quando estiver pronto. O package.json da raiz continua privado. Para executar os testes da CLI e da distribuição, use `node --test cli/tests/*.test.mjs distribution/npm/tests/*.test.mjs`.

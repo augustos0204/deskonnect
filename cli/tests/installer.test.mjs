@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, installTools, manifestFor, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
+import { atLeast, deliver, download, installTools, manifestFor, prepareWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
 import { setupLogger } from '../install/setup-ui.mjs';
 
 async function sandbox(t) {
@@ -53,6 +53,46 @@ test('reports missing native requirements together, scoped to the OS', () => {
 test('uses an active Windows developer shell without invoking vswhere', () => {
   const env = {VSCMD_ARG_TGT_ARCH: 'x64'};
   assert.equal(windowsBuildEnvironment(env, 'x64', () => '', () => assert.fail('unexpected command')), env);
+  prepareWindowsBuildTools(env, 'x64', () => '', () => assert.fail('unexpected command'));
+});
+
+test('provisions Windows build tools and verifies the activated compiler and SDK', () => {
+  const installation = 'C:\\Custom VS & SDK';
+  const env = {'ProgramFiles(x86)': 'C:\\Program Files (x86)'};
+  for (const [arch, existing, compiler] of [
+    ['arm64', false, 'ARM64'],
+    ['x64', true, 'x86.x64'],
+  ]) {
+    let installed = false;
+    prepareWindowsBuildTools(env, arch, (_, __, current) => current.INCLUDE ? '' : null,
+      (cmd, args, options) => {
+        if (cmd.endsWith('vswhere.exe'))
+          return {status: 0, stdout: existing || installed ? installation : ''};
+        if (cmd === 'cmd.exe')
+          return {status: 0, stdout: 'VSCMD_ARG_TGT_ARCH=' + arch + (installed ? '\r\nINCLUDE=sdk' : '')};
+        assert.equal(installed, false);
+        const flags = existing ? options.env.DESKONNECT_VS_ARGS : args[args.indexOf('--override') + 1];
+        assert.ok(flags.includes('Microsoft.VisualStudio.Component.VC.Tools.' + compiler));
+        assert.ok(flags.includes('Microsoft.VisualStudio.Component.Windows11SDK.26100'));
+        if (existing) {
+          assert.ok(cmd.endsWith('powershell.exe'));
+          assert.ok(flags.startsWith('modify --installPath "' + installation + '"'));
+          assert.ok(!flags.includes('--wait'));
+        } else {
+          assert.equal(cmd, 'winget.exe');
+          assert.ok(args.includes('Microsoft.VisualStudio.2022.BuildTools'));
+          assert.ok(flags.includes('--wait'));
+        }
+        installed = true;
+        return {status: 0};
+      });
+    assert.equal(installed, true);
+  }
+
+  for (const status of [3010, 0x8a150109 | 0]) {
+    assert.throws(() => prepareWindowsBuildTools(env, 'x64', () => null, cmd =>
+      cmd.endsWith('vswhere.exe') ? {status: 0, stdout: ''} : {status}), /Reinicie o Windows/);
+  }
 });
 
 test('activates the matching installation for ordinary and wrong-architecture shells', () => {
