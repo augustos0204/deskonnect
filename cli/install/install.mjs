@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
-import { access, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -14,7 +14,7 @@ async function command(cmd, args, env, cwd, log) {
   if (!log?.interactive) return run(cmd, args, env, cwd);
   const result = await streamProcess(cmd, args, {env, cwd}, log);
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(cmd + ' terminou com ' + (result.signal || 'código ' + result.status));
+  if (result.status !== 0) throw Object.assign(new Error(cmd + ' terminou com ' + (result.signal || 'código ' + result.status)), {exitCode: result.status});
 }
 
 function streamProcess(cmd, args, options, log) {
@@ -32,7 +32,7 @@ function run(command, args, env, cwd, capture = false) {
     env, cwd, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit', maxBuffer: 8 * 1024 * 1024
   });
   if (r.error || r.status !== 0)
-    throw new Error([command, ...args].join(' ') + ': ' + (r.error?.message || r.stderr?.trim() || (r.signal ? 'sinal ' + r.signal : 'código de saída ' + r.status)));
+    throw Object.assign(new Error([command, ...args].join(' ') + ': ' + (r.error?.message || r.stderr?.trim() || (r.signal ? 'sinal ' + r.signal : 'código de saída ' + r.status))), {exitCode: r.status});
   return capture ? r.stdout + r.stderr : '';
 }
 
@@ -211,8 +211,34 @@ export async function preparedSdkEnvironment(env, arch, required = false) {
   }
 }
 
+async function findAqt(env, probe) {
+  const roots = [path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet')];
+  if (env.ProgramFiles) roots.push(path.join(env.ProgramFiles, 'WinGet'));
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+  const dirs = (env[pathKey] || '').split(path.delimiter)
+    .map(dir => dir.replace(/^"|"$/g, '')).filter(dir => path.isAbsolute(dir));
+  for (const root of roots) {
+    dirs.push(path.join(root, 'Links'));
+    const packages = path.join(root, 'Packages');
+    const entries = await readdir(packages, {withFileTypes: true}).catch(error => {
+      if (error.code === 'ENOENT' || error.code === 'EACCES') return [];
+      throw error;
+    });
+    for (const entry of entries) {
+      if (entry.isDirectory() && /^miurahr\.aqtinstall(?:_|$)/i.test(entry.name))
+        dirs.push(path.join(packages, entry.name));
+    }
+  }
+  for (const dir of new Set(dirs)) {
+    for (const name of ['aqt.exe', 'aqt_x64.exe', 'miurahr.aqtinstall.exe']) {
+      const file = path.join(dir, name);
+      if ((await stat(file).catch(() => undefined))?.isFile() && probe(file, ['version'], env) !== null) return file;
+    }
+  }
+}
+
 export async function prepareWindowsSdks(env, arch, log, {
-  check = probeSdks, launch = command, capture = run, provision = installTools
+  check = probeSdks, launch = command, capture = run, provision = installTools, probe = output
 } = {}) {
   if (!env.LOCALAPPDATA) throw new Error('LOCALAPPDATA indisponível.');
   const dir = sdkDirectory(env, arch);
@@ -236,11 +262,19 @@ export async function prepareWindowsSdks(env, arch, log, {
       '--accept-package-agreements', '--accept-source-agreements', ...args], env, work, log);
     log.next();
     if (!initial.qt) {
-      const linkDir = path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links');
-      prepend(env, linkDir);
-      if (!output('aqt', ['version'], env) && !existsSync(path.join(linkDir, 'aqt_x64.exe')))
-        await install('miurahr.aqtinstall', ['--scope', 'user', '--architecture', 'x64']);
-      const aqt = existsSync(path.join(linkDir, 'aqt_x64.exe')) ? path.join(linkDir, 'aqt_x64.exe') : 'aqt';
+      let aqt = await findAqt(env, probe);
+      if (!aqt) {
+        try {
+          await install('miurahr.aqtinstall', ['--scope', 'user', '--architecture', 'x64']);
+        } catch (error) {
+          // WinGet reports an existing current package as UPDATE_NOT_APPLICABLE.
+          if ((error.exitCode >>> 0) !== 0x8a15002b) throw error;
+        }
+        aqt = await findAqt(env, probe);
+      }
+      if (!aqt) throw new Error('Executável do aqt não localizado após a instalação pelo WinGet. ' +
+        'Confira winget list --id miurahr.aqtinstall --exact. Se estiver em uma pasta personalizada, ' +
+        'adicione essa pasta ao PATH e repita npx deskonnect prepare-windows.');
       await launch(aqt, ['install-qt', arm ? 'windows_arm64' : 'windows', 'desktop', qtVersion, qtArch,
         '--outputdir', qtDir], env, work, log);
     }

@@ -348,20 +348,32 @@ test('Windows preparation provisions architecture-specific kits and shares valid
   const log = {next() {}};
   for (const arch of ['x64', 'arm64']) {
     const calls = [];
+    const packageDir = path.join(dir, 'Microsoft', 'WinGet', 'Packages', 'miurahr.aqtinstall_Microsoft.Winget.Source_test');
+    const binary = path.join(packageDir, 'aqt_x64.exe');
     const kits = {qt: path.join(dir, arch, 'Qt'), ssl: path.join(dir, arch, 'SSL')};
     await assert.rejects(preparedSdkEnvironment(env, arch, true), /prepare-windows/);
     const dependencies = {
       provision() {},
+      probe() { return "aqt 3.3"; },
       capture() { return '4.0.0\r\n3.5.9\r\n3.5.10\r\n'; },
-      launch(cmd, args) { calls.push(args); },
+      async launch(cmd, args) {
+        calls.push(args);
+        if (args.includes('miurahr.aqtinstall')) {
+          await mkdir(packageDir, {recursive: true});
+          await writeFile(binary, '');
+          throw Object.assign(new Error('No available upgrade found'), {exitCode: 0x8a15002b | 0});
+        }
+        if (args[0] === 'install-qt') assert.equal(cmd, binary);
+      },
       check(current, build) {
         return path.basename(build) === 'initial' ? {configured: true} : {...kits, missing: []};
       }
     };
     await prepareWindowsSdks(env, arch, log, dependencies);
-    assert.equal(calls[0][2], 'miurahr.aqtinstall');
-    assert.ok(calls[1].includes(arch === 'x64' ? 'win64_msvc2022_64' : 'win64_msvc2022_arm64'));
-    assert.ok(calls[2].includes('ShiningLight.OpenSSL.Dev') && calls[2].includes(arch) && calls[2].includes('3.5.10'));
+    if (arch === 'x64') assert.equal(calls.shift()[2], 'miurahr.aqtinstall');
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].includes(arch === 'x64' ? 'win64_msvc2022_64' : 'win64_msvc2022_arm64'));
+    assert.ok(calls[1].includes('ShiningLight.OpenSSL.Dev') && calls[1].includes(arch) && calls[1].includes('3.5.10'));
     const loaded = await preparedSdkEnvironment({...env}, arch, true);
     assert.equal(loaded.OPENSSL_ROOT_DIR, kits.ssl);
     assert.ok(loaded.CMAKE_PREFIX_PATH.split(';').includes(kits.qt));
