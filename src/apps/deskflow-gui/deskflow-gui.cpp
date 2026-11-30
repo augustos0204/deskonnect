@@ -24,6 +24,9 @@
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QSharedMemory>
+#ifdef DESKONNECT_WINDOWS_TRAY
+#include <QProcess>
+#endif
 
 #if defined(Q_OS_MACOS)
 #include <Carbon/Carbon.h>
@@ -126,6 +129,19 @@ int main(int argc, char *argv[])
     socket.disconnectFromServer();
     return s_exitDuplicate;
   }
+
+#ifdef DESKONNECT_WINDOWS_TRAY
+  if (QCoreApplication::arguments().size() == 1) {
+    // The tray starts this controller again with --tauri-bridge and owns the session.
+    sharedMemory.detach();
+    QProcess desktop;
+    desktop.setProgram(QCoreApplication::applicationDirPath() + QStringLiteral("/deskonnect-desktop.exe"));
+    if (desktop.startDetached())
+      return s_exitSuccess;
+    QMessageBox::critical(nullptr, kAppName, QObject::tr("Could not start the Deskonnect tray: %1").arg(desktop.errorString()));
+    return s_exitFailed;
+  }
+#endif
 
   if (!deskflow::platform::isMac() && qEnvironmentVariable("XDG_CURRENT_DESKTOP") != QLatin1String("KDE")) {
     QApplication::setStyle("fusion");

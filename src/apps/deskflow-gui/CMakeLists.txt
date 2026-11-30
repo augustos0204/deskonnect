@@ -70,6 +70,9 @@ install(
 )
 
 if(WIN32)
+  if(BUILD_TAURI_UI)
+    target_compile_definitions(${target} PRIVATE DESKONNECT_WINDOWS_TRAY)
+  endif()
   set_target_properties(${target} PROPERTIES LINK_FLAGS "/NODEFAULTLIB:LIBCMT")
 
   install(RUNTIME_DEPENDENCY_SET guiDeps

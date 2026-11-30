@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Exercise the published CLI in a fresh consuming project.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 test('deskonnect install runs preflight and builds the shipped source in isolation', {
   skip: process.env.DESKONNECT_TEST_BUILD !== '1',
   timeout: 45 * 60_000
 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'deskonnect npm e2e-'));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  t.after(() => rm(root, {recursive: true, force: true, maxRetries: 3}));
   const env = {...process.env, npm_config_cache: path.join(root, 'cache'), npm_config_audit: 'false',
                npm_config_fund: 'false'};
   let tarball = process.env.DESKONNECT_TEST_PACKAGE;
@@ -64,5 +65,18 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
   const bundle = path.join(destination, mac ? 'Deskonnect.app' : 'Deskonnect');
   const bin = path.join(bundle, mac ? 'Contents/MacOS' : process.platform === 'win32' ? '' : 'bin');
   await access(path.join(bin, 'deskonnect-desktop' + (process.platform === 'win32' ? '.exe' : '')));
+  if (process.platform === 'win32') {
+    // Exercise the default Explorer entry without leaving a real tray running on the test machine.
+    const tray = path.join(bin, 'deskonnect-desktop.exe');
+    const marker = path.join(root, 'tray-started');
+    const stub = path.join(root, 'tray-stub.cjs');
+    await writeFile(stub, "require('node:fs').writeFileSync(process.env.TRAY_MARKER, process.execPath); process.exit(0);");
+    await copyFile(process.execPath, tray);
+    execFileSync(path.join(bin, 'deskonnect.exe'), [], {cwd: destination, timeout: 10000, stdio: 'ignore',
+      env: {...env, TRAY_MARKER: marker, NODE_OPTIONS: '--require "' + stub + '"'}});
+    const deadline = Date.now() + 10000;
+    while (!(await access(marker).then(() => true, () => false)) && Date.now() < deadline) await delay(50);
+    assert.equal((await readFile(marker, 'utf8')).toLowerCase(), tray.toLowerCase());
+  }
   if (mac) execFileSync('codesign', ['--verify', '--deep', '--strict', bundle]);
 });

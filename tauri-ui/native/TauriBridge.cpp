@@ -23,6 +23,8 @@
 #include <cstdio>
 
 #ifdef Q_OS_WIN
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <windows.h>
 #else
 #include <cerrno>
@@ -130,6 +132,16 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
     }
     sendEvent("window", "show");
   };
+#ifdef Q_OS_WIN
+  // Opening Deskonnect again activates the existing tray panel.
+  auto *server = window.m_guiDupeChecker;
+  QObject::disconnect(server, &QLocalServer::newConnection, &window, &MainWindow::showAndActivate);
+  QObject::connect(server, &QLocalServer::newConnection, &window, [server, showPanel] {
+    while (auto *connection = server->nextPendingConnection())
+      connection->deleteLater();
+    showPanel();
+  });
+#endif
   bool quitting = false;
   auto quitDesktop = [&] {
     if (quitting)
