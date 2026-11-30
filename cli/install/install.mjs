@@ -18,7 +18,7 @@ async function command(cmd, args, env, cwd, log) {
 }
 
 function streamProcess(cmd, args, options, log) {
-  const child = spawn(cmd, args, {...options, stdio: ['inherit', 'pipe', 'pipe']});
+  const child = spawn(cmd, args, {windowsHide: true, ...options, stdio: ['inherit', 'pipe', 'pipe']});
   for (const input of [child.stdout, child.stderr])
     createInterface({input, crlfDelay: Infinity}).on('line', line => log.output(line));
   return new Promise(resolve => {
@@ -29,7 +29,7 @@ function streamProcess(cmd, args, options, log) {
 
 function run(command, args, env, cwd, capture = false) {
   const r = spawnSync(command, args, {
-    env, cwd, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit', maxBuffer: 8 * 1024 * 1024
+    env, cwd, windowsHide: true, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit', maxBuffer: 8 * 1024 * 1024
   });
   if (r.error || r.status !== 0)
     throw Object.assign(new Error([command, ...args].join(' ') + ': ' + (r.error?.message || r.stderr?.trim() || (r.signal ? 'sinal ' + r.signal : 'código de saída ' + r.status))), {exitCode: r.status});
@@ -443,8 +443,8 @@ function prepend(env, dir) {
   env[key] = dir + path.delimiter + (env[key] || '');
 }
 
-export async function installTools(manifest, work, env, log, fetchAsset = fetch) {
-  const missing = [['cmake', '3.24'], ['ninja', '1.10']].filter(([name, minimum]) =>
+export async function installTools(manifest, work, env, log, fetchAsset = fetch, minimumCmake = '3.24') {
+  const missing = [['cmake', minimumCmake], ['ninja', '1.10']].filter(([name, minimum]) =>
     !atLeast(output(name, ['--version'], env), minimum));
   const archives = await downloadArchives(missing.map(([name]) => manifest[name]), work, log, fetchAsset);
   // Ninja uses CMake to extract its zip, including the CMake just downloaded.
@@ -513,7 +513,94 @@ export async function deliver(source, destination, name) {
   return target;
 }
 
-export async function installDeskonnect(log) {
+// Keep this MSI family independent from the full desktop MSI.
+const daemonUpgradeCode = '{693470B3-A9C3-43C9-B6B4-2274F0140D05}';
+
+async function runServiceMsi(operation, target, env, log, launch) {
+  const system = path.join(env.SystemRoot, 'System32');
+  const powershell = path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const action = operation === '/i' ? 'Instalando o daemon' : 'Removendo o daemon';
+  log.output('Aguardando autorização do Windows para alterar o serviço…');
+  // Only elevate msiexec. Keep MSI paths (including spaces) out of PowerShell source.
+  const script = `$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$start = [System.Diagnostics.ProcessStartInfo]::new()
+$start.FileName = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'
+$start.Arguments = $env:DESKONNECT_MSI_ARGS
+$start.UseShellExecute = $true
+$start.Verb = 'runas'
+try {
+  $msi = [System.Diagnostics.Process]::Start($start)
+} catch {
+  $reason = $_.Exception
+  while ($null -ne $reason) {
+    if ($reason -is [System.ComponentModel.Win32Exception] -and $reason.NativeErrorCode -eq 1223) { exit 1223 }
+    $reason = $reason.InnerException
+  }
+  throw
+}
+[Console]::WriteLine('${action}…')
+$null = $msi.Handle
+$msi.WaitForExit()
+exit $msi.ExitCode`;
+  try {
+    await launch(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+      {...env, DESKONNECT_MSI_ARGS: operation + ' "' + target + '" /quiet /norestart'}, system, log);
+  } catch (error) {
+    if (error.exitCode === 1223) throw new Error('Autorização do Windows cancelada. O MSI do serviço não foi iniciado.');
+    if (error.exitCode === 3010) return 'Reinicie o Windows para concluir a operação do serviço.';
+    if (error.exitCode === 1602) throw new Error('Operação do serviço cancelada no Windows.');
+    throw error;
+  }
+}
+
+export async function uninstallWindowsService(env, log, launch = command, capture = run) {
+  const system = path.join(env.SystemRoot, 'System32');
+  const installed = capture(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; " +
+      "(New-Object -ComObject WindowsInstaller.Installer).RelatedProducts('" + daemonUpgradeCode + "') | ForEach-Object { [string]$_ }"],
+    env, system, true).trim();
+  if (!installed) return 'O MSI dedicado do daemon já está ausente.';
+  let reboot;
+  for (const product of installed.split(/\r?\n/)) {
+    if (!/^\{[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\}$/i.test(product))
+      throw new Error('Identificador de produto MSI inválido.');
+    const result = await runServiceMsi('/x', product, env, log, launch);
+    reboot ||= result;
+  }
+  if (reboot) return reboot;
+  log.output('Verificando a remoção do serviço Deskonnect…');
+  await launch(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference = 'Stop'; if (Get-Service | Where-Object Name -eq 'Deskonnect') { throw 'O serviço Deskonnect ainda está registrado.' }"],
+    env, system, log);
+  return 'Serviço Deskonnect removido.';
+}
+
+export async function installWindowsService(stage, work, env, log, launch = command, probe = output) {
+  let wix = 'wix';
+  if (!atLeast(probe(wix, ['--version'], env), '5.0')) {
+    const tools = path.join(work, 'wix-tools');
+    if (!probe('dotnet', ['--list-sdks'], env)?.trim())
+      throw new Error('Instale WiX 5+ ou o SDK .NET para gerar o MSI do daemon.');
+    await launch('dotnet', ['tool', 'install', 'wix', '--version', '5.0.2', '--tool-path', tools], env, work, log);
+    wix = path.join(tools, 'wix.exe');
+  }
+  const msi = path.join(work, 'DeskonnectDaemon.msi');
+  await launch(wix, ['build', path.join(here, 'daemon.wxs'), '-arch', process.arch, '-d',
+    'DaemonUpgradeCode=' + daemonUpgradeCode, '-bindpath', 'payload=' + stage, '-bindpath', 'service=' + here, '-o', msi], env, work, log);
+  const reboot = await runServiceMsi('/i', msi, env, log, launch);
+  if (reboot) return reboot;
+  log.output('Verificando se o serviço Deskonnect está em execução…');
+  const system = path.join(env.SystemRoot, 'System32');
+  await launch(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference = 'Stop'; (Get-Service -Name Deskonnect).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))"],
+    env, system, log);
+  return 'Serviço Deskonnect em execução.';
+}
+
+export async function installDeskonnect(log, {service = process.platform === 'win32'} = {}) {
   log.banner();
   log.next();
   if (Number(process.versions.node.split('.')[0]) < 22)
@@ -579,7 +666,16 @@ export async function installDeskonnect(log) {
     if (os === 'win32') executables.push('deskonnect-daemon');
     for (const name of executables)
       await access(path.join(bin, name + (os === 'win32' ? '.exe' : '')));
-    return await deliver(prefix, destination, bundle ? 'Deskonnect.app' : 'Deskonnect');
+    const target = await deliver(prefix, destination, bundle ? 'Deskonnect.app' : 'Deskonnect');
+    if (!service) return target;
+    log.next();
+    log.output('Aplicativo instalado em ' + target + '. Preparando o MSI do daemon.');
+    try {
+      const status = await installWindowsService(stage, work, env, log);
+      return 'Aplicativo: ' + target + '\n' + status;
+    } catch (error) {
+      throw new Error('Aplicativo instalado em ' + target + '. Etapa do daemon: ' + error.message);
+    }
   } finally {
     await rm(work, {recursive: true, force: true});
   }

@@ -412,3 +412,58 @@ test('discovers existing Qt and vcpkg outside PATH and skips invalid Qt kits bef
   assert.ok(saved.CMAKE_PREFIX_PATH.split(';').includes(qt));
   assert.equal(saved.OPENSSL_ROOT_DIR, ssl);
 });
+
+test('service installation delegates machine changes to MSI and checks the running service', async t => {
+  const {installWindowsService} = await import('../install/install.mjs');
+  for (const status of [0, 1223, 1602, 3010, 1603]) {
+    const work = await sandbox(t);
+    const phases = [];
+    const progress = [];
+    const install = installWindowsService(path.join(work, 'build'), work, {SystemRoot: work}, {output: line => progress.push(line)},
+      async (cmd, args, env) => {
+        if (cmd === 'wix') {
+          assert.ok(args.some(arg => arg.endsWith('daemon.wxs')));
+          assert.ok(args.includes('payload=' + path.join(work, 'build')));
+        } else if (env.DESKONNECT_MSI_ARGS) {
+          phases.push('msi');
+          assert.equal(path.basename(cmd), 'powershell.exe');
+          assert.equal(env.DESKONNECT_MSI_ARGS, '/i "' + path.join(work, 'DeskonnectDaemon.msi') + '" /quiet /norestart');
+          const script = args.at(-1);
+          assert.match(script, /UseShellExecute = \$true/);
+          assert.match(script, /Verb = 'runas'/);
+          assert.ok(script.indexOf('::Start($start)') < script.indexOf("WriteLine('Instalando"));
+          assert.ok(script.indexOf("WriteLine('Instalando") < script.indexOf('WaitForExit()'));
+          assert.ok(!script.includes(work));
+          if (status) throw Object.assign(new Error('MSI failure'), {exitCode: status});
+        } else {
+          phases.push('verify');
+          assert.match(args.at(-1), /Get-Service -Name Deskonnect/);
+        }
+      }, () => '5.0.2');
+    if (status === 0) assert.match(await install, /em execução/);
+    else if (status === 3010) assert.match(await install, /Reinicie/);
+    else await assert.rejects(install, [1223, 1602].includes(status) ? /cancelada/ : /MSI failure/);
+    assert.deepEqual(phases, status ? ['msi'] : ['msi', 'verify']);
+    assert.match(progress[0], /Aguardando autorização/);
+    assert.equal(progress.some(line => line.includes('Verificando')), status === 0);
+  }
+});
+
+test('service removal targets only products registered to the dedicated MSI family', async () => {
+  const {uninstallWindowsService} = await import('../install/install.mjs');
+  const guid = '{982F6582-0F5B-48C3-A86D-2382634C7636}';
+  const calls = [];
+  const env = {SystemRoot: 'Windows'};
+  const log = {output() {}};
+  const launch = (_, args, environment) => { calls.push(environment.DESKONNECT_MSI_ARGS || args.at(-1)); };
+  assert.match(await uninstallWindowsService(env, log, launch, () => ''), /ausente/);
+  await assert.rejects(uninstallWindowsService(env, log, launch, () => 'unexpected output'), /inválido/);
+  await uninstallWindowsService(env, log, launch, (_, args) => {
+    assert.match(args.at(-1), /RelatedProducts/);
+    assert.doesNotMatch(args.at(-1), /5BC12585/i);
+    return guid;
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0], '/x "' + guid + '" /quiet /norestart');
+  assert.match(calls[1], /Get-Service/);
+});

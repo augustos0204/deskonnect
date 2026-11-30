@@ -31,6 +31,14 @@ Os caminhos validados são registrados em `%LOCALAPPDATA%\Deskonnect\sdk\<arquit
 
 Para remover a instalação independente dos Build Tools 2022, execute `npx deskonnect prepare-windows --uninstall`. Isso afeta outros projetos que usam essas ferramentas. A CLI procura o pacote exato pelo ID do WinGet e, quando o ID não corresponde ao registro local, tenta o nome exato da instalação. Para reinstalar, execute `npx deskonnect prepare-windows`.
 
+## Instalar o serviço do Windows
+
+Feche o Deskonnect e execute `npx deskonnect install`. No Windows, a última etapa gera e aplica um MSI exclusivo do daemon. Confirme o UAC quando solicitado. A CLI eleva apenas o msiexec e usa /quiet /norestart na instalação e na remoção. O painel acompanha a autorização, o início do MSI e a verificação do serviço. O aplicativo fica na pasta escolhida. O MSI instala o daemon, o core e as DLLs em Program Files, registra o serviço Deskonnect com início automático e o inicia. Use `Get-Service Deskonnect` para conferir. Se já selecionou Disable no aviso de serviço offline, selecione novamente o modo de serviço nas configurações.
+
+A geração do MSI usa WiX 5 ou posterior. Se ele estiver ausente e houver um SDK .NET compatível, a CLI instala o WiX 5.0.2 no temporário. Se a etapa final falhar ou você cancelar a elevação, a CLI indica o caminho do aplicativo já instalado. Para usar apenas o modo desktop, execute `npx deskonnect install --no-service`.
+
+Execute `npx deskonnect install --uninstall` para remover somente o MSI dedicado, inclusive em outra pasta com a CLI instalada. O Windows Installer para e remove o serviço e os arquivos que ele gerencia. A interface, os SDKs e os Build Tools continuam disponíveis. Se o serviço existente pertence ao instalador completo do Deskonnect, gerencie-o pelo instalador original.
+
 ## Preparar a distribuição
 
 A partir da raiz, execute `node distribution/npm/pack.mjs`. O comando empacota a CLI de `cli/` e os fontes do aplicativo em `noctacore-deskonnect-0.1.0.tgz`. Em uma pasta separada, teste com `npm i /caminho/noctacore-deskonnect-0.1.0.tgz` e `npx deskonnect install`. Publique **o .tgz gerado** quando estiver pronto. O package.json da raiz continua privado. Para executar os testes da CLI e da distribuição, use `node --test cli/tests/*.test.mjs distribution/npm/tests/*.test.mjs`.

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Deskonnect Background Service" Manufacturer="NoctaCore"
+           Version="!(bind.fileVersion.DaemonExe)" UpgradeCode="$(DaemonUpgradeCode)" Scope="perMachine">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Deskonnect service is already installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Property Id="EXISTING_SERVICE">
+      <RegistrySearch Id="FindService" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\Deskonnect"
+                      Name="ImagePath" Type="raw"/>
+    </Property>
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR NOT EXISTING_SERVICE"
+            Message="An existing Deskonnect service is managed by another installer. Remove it with its original installer first."/>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="ServiceDir" Name="Deskonnect Background Service"/>
+    </StandardDirectory>
+    <Feature Id="Daemon">
+      <Component Directory="ServiceDir">
+        <File Id="DaemonExe" Source="!(bindpath.payload)\deskonnect-daemon.exe" KeyPath="yes"/>
+        <ServiceInstall Id="RegisterService" Name="Deskonnect" DisplayName="Deskonnect"
+                        Description="Keyboard and mouse sharing on secure Windows desktops."
+                        Start="auto" Type="ownProcess" ErrorControl="normal"/>
+        <ServiceControl Id="ControlService" Name="Deskonnect" Start="install" Stop="both" Remove="uninstall" Wait="yes"/>
+      </Component>
+      <Component Directory="ServiceDir">
+        <File Source="!(bindpath.payload)\deskonnect-core.exe" KeyPath="yes"/>
+      </Component>
+      <Component Directory="ServiceDir">
+        <File Source="!(bindpath.service)\daemon-qt.conf" Name="qt.conf" KeyPath="yes"/>
+      </Component>
+      <Files Directory="ServiceDir" Include="!(bindpath.payload)\**.dll"/>
+    </Feature>
+  </Package>
+</Wix>

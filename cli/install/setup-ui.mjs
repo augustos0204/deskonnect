@@ -18,7 +18,8 @@ const logo = [
 const clean = text => stripVTControlCharacters(text).replace(/[\x00-\x1f\x7f]/g, ' ').trimEnd();
 
 export function setupLogger(stream = process.stderr, env = process.env, task = {}) {
-  const {stages = installStages, done = installDone, heading = 'Instalação local',
+  const {stages = task.service ? [...installStages, 'Instalando serviço do Windows'] : installStages,
+    done = task.service ? [...installDone, 'MSI do serviço aplicado'] : installDone, heading = 'Instalação local',
     successTitle = 'Instalação concluída', errorTitle = 'Erro de instalação'} = task;
   const total = stages.length;
   const summary = message => task.heading ? message.split('\n') : ['Aplicativo: ' + message, thanks, support];

@@ -36,7 +36,8 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
   assert.doesNotMatch(installedCli.stdout + installedCli.stderr, /Verificando ferramentas e SDKs/);
   const destination = path.join(consumer, 'install destination');
   await mkdir(destination);
-  const install = environment => npm(['exec', '--offline', '--', 'deskonnect', 'install'], destination, environment);
+  const install = environment => npm(['exec', '--offline', '--', 'deskonnect', 'install',
+    ...(process.platform === 'win32' ? ['--no-service'] : [])], destination, environment);
   if (process.platform === 'win32') {
     const prepared = npm(['exec', '--offline', '--', 'deskonnect', 'prepare-windows'], destination, env);
     assert.equal(prepared.status, 0, prepared.stdout + prepared.stderr);
