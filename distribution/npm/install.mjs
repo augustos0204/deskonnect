@@ -55,6 +55,55 @@ export async function manifestFor(os, arch) {
   return JSON.parse(await readFile(path.join(here, 'manifests', os + '-' + arch + '.json'), 'utf8'));
 }
 
+function windowsToolGaps(env, arch, probe) {
+  const missing = [];
+  if (env.VSCMD_ARG_TGT_ARCH && env.VSCMD_ARG_TGT_ARCH !== arch)
+    missing.push('Ambiente MSVC configurado para ' + env.VSCMD_ARG_TGT_ARCH + '. Selecione o destino ' + arch + '.');
+  if (probe('cl', ['/?'], env) === null)
+    missing.push('MSVC C++ indisponível. No Visual Studio Installer, selecione "Desenvolvimento para desktop com C++" e as ferramentas MSVC para ' + arch + '.\nhttps://visualstudio.microsoft.com/visual-cpp-build-tools/');
+  if (probe('rc', ['/?'], env) === null)
+    missing.push('Windows SDK indisponível. Em Visual Studio Installer > Componentes individuais, selecione Windows SDK, ou use o instalador oficial.\nhttps://developer.microsoft.com/en-us/windows/downloads/windows-sdk/');
+  return missing;
+}
+
+export function windowsBuildEnvironment(env, arch, probe = output, execute = spawnSync) {
+  if (!['x64', 'arm64'].includes(arch)) throw new Error('Arquitetura Windows sem manifesto: ' + arch);
+  let best = env;
+  let gaps = windowsToolGaps(env, arch, probe).length;
+  if (!gaps) return best;
+
+  const locatorArgs = ['-products', '*', '-sort', '-utf8', '-property', 'installationPath'];
+  const programFiles = env['ProgramFiles(x86)'] || env.ProgramFiles;
+  const locators = ['vswhere.exe'];
+  if (programFiles)
+    locators.unshift(path.win32.join(programFiles, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe'));
+  for (const locator of locators) {
+    const result = execute(locator, locatorArgs, {env, encoding: 'utf8', windowsHide: true});
+    if (result.status !== 0) continue;
+    for (const root of result.stdout.trim().split(/\r?\n/).filter(Boolean)) {
+      // Keep installation paths out of cmd syntax. /u preserves Unicode in the output of SET.
+      const cwd = path.win32.join(root, 'Common7', 'Tools');
+      const result = execute(env.ComSpec || 'cmd.exe',
+        ['/d', '/u', '/v:off', '/c', 'call .\\VsDevCmd.bat -no_logo -arch=' + arch + ' >nul & set'],
+        {env, cwd, encoding: 'utf16le', windowsVerbatimArguments: true, windowsHide: true});
+      if (result.status !== 0) continue;
+      const candidate = Object.fromEntries(result.stdout.split(/\r?\n/).flatMap(line => {
+        const split = line.indexOf('=');
+        return split > 0 ? [[line.slice(0, split), line.slice(split + 1)]] : [];
+      }));
+      if (candidate.VSCMD_ARG_TGT_ARCH !== arch) continue;
+      const remaining = windowsToolGaps(candidate, arch, probe).length;
+      if (remaining < gaps) {
+        best = candidate;
+        gaps = remaining;
+        if (!gaps) return best;
+      }
+    }
+    break;
+  }
+  return best;
+}
+
 export function systemRequirements(os, env, probe = output) {
   const missing = [];
   const check = (cmd, args, hint) => {
@@ -65,10 +114,7 @@ export function systemRequirements(os, env, probe = output) {
     check('xcrun', ['--sdk', 'macosx', '--show-sdk-path'], 'SDK macOS: execute xcode-select --install.');
     check('xcrun', ['--find', 'clang++'], 'Clang C++: instale as Xcode Command Line Tools.');
   } else if (os === 'win32') {
-    if (env.VSCMD_ARG_TGT_ARCH && env.VSCMD_ARG_TGT_ARCH !== process.arch)
-      missing.push('Abra o Developer Command Prompt para ' + process.arch + '.');
-    check('cl', ['/?'], 'MSVC C++: abra o Developer Command Prompt da arquitetura selecionada.');
-    check('rc', ['/?'], 'Windows SDK: instale o componente do Visual Studio Build Tools.');
+    missing.push(...windowsToolGaps(env, process.arch, probe));
   } else {
     check(env.CC || 'cc', ['--version'], 'Compilador C: instale a toolchain de desenvolvimento.');
     check(env.CXX || 'c++', ['--version'], 'Compilador C++20: instale GCC ou Clang.');
@@ -205,12 +251,13 @@ async function main(log) {
   const destination = process.env.INIT_CWD;
   if (!destination || !path.isAbsolute(destination))
     throw new Error('Execute npm install a partir da pasta de destino (INIT_CWD ausente).');
-  const env = {...process.env, CMAKE_GENERATOR: 'Ninja'};
+  log.next();
+  let env = {...process.env, CMAKE_GENERATOR: 'Ninja'};
   if (os === 'win32') {
+    env = windowsBuildEnvironment(env, process.arch);
     env.CC ||= 'cl';
     env.CXX ||= 'cl';
   }
-  log.next();
   const missing = systemRequirements(os, env);
   const work = await mkdtemp(path.join(tmpdir(), 'deskonnect-install-'));
   try {

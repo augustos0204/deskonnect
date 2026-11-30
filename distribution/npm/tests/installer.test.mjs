@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, installTools, manifestFor, rustTools, setupLogger, systemRequirements } from '../install.mjs';
+import { atLeast, deliver, download, installTools, manifestFor, rustTools, setupLogger, systemRequirements, windowsBuildEnvironment } from '../install.mjs';
 
 async function sandbox(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'deskonnect test-'));
@@ -47,6 +47,64 @@ test('reports missing native requirements together, scoped to the OS', () => {
   assert.ok(!missing.some(x => x.includes('Windows')));
   assert.equal(systemRequirements('darwin', {}, () => null).length, 3);
   assert.equal(systemRequirements('win32', {}, () => null).length, 3);
+});
+
+test('uses an active Windows developer shell without invoking vswhere', () => {
+  const env = {VSCMD_ARG_TGT_ARCH: 'x64'};
+  assert.equal(windowsBuildEnvironment(env, 'x64', () => '', () => assert.fail('unexpected command')), env);
+});
+
+test('activates the matching installation for ordinary and wrong-architecture shells', () => {
+  for (const arch of ['x64', 'arm64']) {
+    const env = {'ProgramFiles(x86)': 'C:\\Program Files (x86)'};
+    if (arch === 'arm64') env.VSCMD_ARG_TGT_ARCH = 'x64';
+    const calls = [];
+    const activated = windowsBuildEnvironment(env, arch, (cmd, args, current) => {
+      if (!current.INCLUDE || (cmd === 'rc' && current.INCLUDE === 'partial')) return null;
+      return '';
+    }, (cmd, args, options) => {
+      calls.push(cmd);
+      if (cmd.endsWith('vswhere.exe')) {
+        assert.ok(args.includes('-products') && args.includes('*'));
+        return {status: 0, stdout: 'C:\\Partial\r\nC:\\VS & Tools\r\n'};
+      }
+      assert.ok(args.at(-1).includes('-arch=' + arch));
+      assert.ok(!args.at(-1).includes('VS & Tools'));
+      const include = options.cwd.startsWith('C:\\Partial') ? 'partial' : 'á=b';
+      return {status: 0, stdout: 'VSCMD_ARG_TGT_ARCH=' + arch + '\r\nINCLUDE=' + include + '\r\nPath=dev\r\n'};
+    });
+    assert.equal(calls.length, 3);
+    assert.equal(activated.INCLUDE, 'á=b');
+    assert.equal(activated.Path, 'dev');
+    assert.equal(env.INCLUDE, undefined);
+  }
+});
+
+test('missing locator or unsuccessful activation preserves environment and gives component-specific install links', () => {
+  const env = {};
+  for (const failed of ['vswhere.exe', 'cmd.exe']) {
+    assert.equal(windowsBuildEnvironment(env, process.arch, () => null, cmd =>
+      cmd === failed ? {status: null} : {status: 0, stdout: 'C:\\VS'}), env);
+  }
+  for (const [tool, link] of [['cl', 'visual-cpp-build-tools'], ['rc', 'windows-sdk/']]) {
+    const missing = systemRequirements('win32', env, cmd => cmd === tool ? null : '');
+    assert.equal(missing.length, 1);
+    assert.ok(missing[0].includes(link));
+  }
+});
+
+test('captures the real cmd.exe environment after running a batch file under a custom VS path', {
+  skip: process.platform !== 'win32'
+}, async t => {
+  const root = path.join(await sandbox(t), 'VS & SDK');
+  const tools = path.join(root, 'Common7', 'Tools');
+  await mkdir(tools, {recursive: true});
+  await writeFile(path.join(tools, 'VsDevCmd.bat'),
+    '@echo off\r\nset "VSCMD_ARG_TGT_ARCH=x64"\r\nset "DESKONNECT_TEST_SDK=loaded=value"\r\n');
+  const env = windowsBuildEnvironment({...process.env}, 'x64',
+    (cmd, args, current) => current.DESKONNECT_TEST_SDK ? '' : null,
+    (cmd, args, options) => cmd.endsWith('vswhere.exe') ? {status: 0, stdout: root} : spawnSync(cmd, args, options));
+  assert.equal(env.DESKONNECT_TEST_SDK, 'loaded=value');
 });
 
 test('validates downloaded bytes before they may be extracted', async t => {
