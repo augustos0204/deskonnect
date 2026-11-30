@@ -23,7 +23,9 @@ npx deskonnect prepare-windows
 
 O comando usa a arquitetura do Node (x64 ou ARM64). Se já houver um ambiente compatível, ele termina sem instalar nada. Se encontrar uma instalação do Visual Studio, adiciona os componentes C++ e o Windows SDK à instância localizada pelo `vswhere`. Em uma máquina sem Visual Studio, usa o WinGet para instalar o Visual Studio 2022 Build Tools e aceitar os termos do pacote e da fonte. O Windows pode pedir elevação. Se houver solicitação de reinicialização, reinicie e execute o comando novamente.
 
-Depois que o comando confirmar a disponibilidade do MSVC e do Windows SDK, execute `npx deskonnect install`. Qt, `windeployqt`, OpenSSL e `tar` precisam estar disponíveis separadamente.
+A preparação mostra a detecção, a instalação e a validação no painel do terminal. Depois que o comando confirmar a disponibilidade do MSVC e do Windows SDK, execute `npx deskonnect install`. Qt, `windeployqt`, OpenSSL e `tar` precisam estar disponíveis separadamente.
+
+Para remover a instalação independente dos Build Tools 2022, execute `npx deskonnect prepare-windows --uninstall`. Isso afeta outros projetos que usam essas ferramentas. A CLI procura o pacote exato pelo ID do WinGet e, quando o ID não corresponde ao registro local, tenta o nome exato da instalação. Para reinstalar, execute `npx deskonnect prepare-windows`.
 
 ## Preparar a distribuição
 

@@ -9,18 +9,21 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 const here = import.meta.dirname;
-const windowsSetupCommand = 'deskonnect prepare-windows';
+const windowsSetupCommand = 'npx deskonnect prepare-windows';
 async function command(cmd, args, env, cwd, log) {
   if (!log?.interactive) return run(cmd, args, env, cwd);
-  const child = spawn(cmd, args, {env, cwd, stdio: ['inherit', 'pipe', 'pipe']});
+  const result = await streamProcess(cmd, args, {env, cwd}, log);
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(cmd + ' terminou com ' + (result.signal || 'código ' + result.status));
+}
+
+function streamProcess(cmd, args, options, log) {
+  const child = spawn(cmd, args, {...options, stdio: ['inherit', 'pipe', 'pipe']});
   for (const input of [child.stdout, child.stderr])
     createInterface({input, crlfDelay: Infinity}).on('line', line => log.output(line));
-  await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', (code, signal) => {
-      if (code === 0) resolve();
-      else reject(new Error(cmd + ' terminou com ' + (signal || 'código ' + code)));
-    });
+  return new Promise(resolve => {
+    child.once('error', error => resolve({error, status: null}));
+    child.once('close', (status, signal) => resolve({status, signal}));
   });
 }
 
@@ -69,17 +72,21 @@ function visualStudioInstallerDir(env) {
   return programFiles && path.win32.join(programFiles, 'Microsoft Visual Studio', 'Installer');
 }
 
-function visualStudioPaths(env, execute) {
-  const locatorArgs = ['-products', '*', '-sort', '-utf8', '-property', 'installationPath'];
+function visualStudioValues(env, execute, locatorArgs) {
   const installer = visualStudioInstallerDir(env);
   const locators = ['vswhere.exe'];
   if (installer) locators.unshift(path.win32.join(installer, 'vswhere.exe'));
   for (const locator of locators) {
     const result = execute(locator, locatorArgs, {env, encoding: 'utf8', windowsHide: true});
     if (result.status === 0)
-      return result.stdout.split(/\r?\n/).map(line => line.trim()).filter(path.win32.isAbsolute);
+      return result.stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   }
   return [];
+}
+
+function visualStudioPaths(env, execute) {
+  return visualStudioValues(env, execute, ['-products', '*', '-sort', '-utf8', '-property', 'installationPath'])
+    .filter(path.win32.isAbsolute);
 }
 
 export function windowsBuildEnvironment(env, arch, probe = output, execute = spawnSync) {
@@ -110,10 +117,12 @@ export function windowsBuildEnvironment(env, arch, probe = output, execute = spa
   return best;
 }
 
-export function prepareWindowsBuildTools(env, arch, probe = output, execute = spawnSync) {
+export async function prepareWindowsBuildTools(env, arch, probe = output, execute = spawnSync, log) {
+  const launch = log ? (cmd, args, opts) => streamProcess(cmd, args, opts, log) : execute;
   const check = () => windowsToolGaps(windowsBuildEnvironment(env, arch, probe, execute), arch, probe);
   if (!check().length) return;
 
+  log?.next();
   const compiler = arch === 'arm64' ? 'ARM64' : 'x86.x64';
   const components = [
     '--add', 'Microsoft.VisualStudio.Workload.VCTools',
@@ -130,7 +139,7 @@ export function prepareWindowsBuildTools(env, arch, probe = output, execute = sp
     const setupArgs = ['modify', '--installPath', '"' + path.win32.resolve(installation) + '"',
       ...components, '--passive', '--norestart'];
     // Keep the local installation path out of PowerShell source and wait for the elevated installer.
-    result = execute(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+    result = await launch(powershell, ['-NoProfile', '-NonInteractive', '-Command',
       "$ErrorActionPreference = 'Stop'; " +
       '$process = Start-Process -FilePath $env:DESKONNECT_VS_SETUP -ArgumentList $env:DESKONNECT_VS_ARGS ' +
       '-WorkingDirectory $env:SystemRoot -Verb RunAs -Wait -PassThru; exit $process.ExitCode'], {
@@ -139,26 +148,50 @@ export function prepareWindowsBuildTools(env, arch, probe = output, execute = sp
       stdio: 'inherit',
     });
   } else {
-    const winget = env.LOCALAPPDATA
-      ? path.win32.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe')
-      : 'winget.exe';
-    result = execute(winget, ['install', '--id', 'Microsoft.VisualStudio.2022.BuildTools',
+    result = await launch(wingetPath(env), ['install', '--id', 'Microsoft.VisualStudio.2022.BuildTools',
       '--exact', '--source', 'winget', '--no-upgrade',
       '--override', ['--wait', '--passive', '--norestart', ...components].join(' '),
       '--accept-package-agreements', '--accept-source-agreements'], {env, stdio: 'inherit'});
-    if (result.error?.code === 'ENOENT')
-      throw new Error('WinGet indisponível. Instale ou habilite o App Installer do Windows e tente novamente.');
   }
 
+  checkWindowsResult(result);
+  log?.next();
+  const missing = check();
+  if (missing.length) throw new Error(missing.join('\n'));
+}
+
+function wingetPath(env) {
+  return env.LOCALAPPDATA
+      ? path.win32.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe')
+      : 'winget.exe';
+}
+
+function checkWindowsResult(result) {
+  if (result.error?.code === 'ENOENT')
+    throw new Error('Ferramenta indisponível: ' + (result.error.path || 'WinGet') + '. Verifique o App Installer do Windows.');
   const status = result.status >>> 0;
   if (result.status === 3010 || status === 0x8a150109 || status === 0x8a15010a)
     throw new Error('Reinicie o Windows e execute a preparação novamente.');
   if (result.error || result.status !== 0)
-    throw new Error('Falha ao configurar os Build Tools: ' +
+    throw new Error('Falha na operação dos Build Tools: ' +
       (result.error?.message || result.signal || 'código ' + result.status));
+}
 
-  const missing = check();
-  if (missing.length) throw new Error(missing.join('\n'));
+export async function uninstallWindowsBuildTools(env, log, execute = spawnSync, launch = streamProcess) {
+  const names = visualStudioValues(env, execute, ['-all', '-products', 'Microsoft.VisualStudio.Product.BuildTools',
+    '-version', '[17.0,18.0)', '-utf8', '-property', 'displayName']);
+  const candidates = [['--id', 'Microsoft.VisualStudio.2022.BuildTools']];
+  for (const name of new Set([...names, 'Ferramentas de Build do Visual Studio 2022', 'Visual Studio Build Tools 2022']))
+    candidates.push(['--name', name]);
+  log.next();
+  for (const selector of candidates) {
+    const result = await launch(wingetPath(env), ['uninstall', ...selector, '--exact', '--disable-interactivity'],
+      {env}, log);
+    if ((result.status >>> 0) === 0x8a150014) continue; // No installed package matched this exact selector.
+    checkWindowsResult(result);
+    return;
+  }
+  throw new Error('Build Tools 2022 não localizado pelo WinGet. Confira o nome e o ID com winget list --name "Visual Studio".');
 }
 
 export function systemRequirements(os, env, probe = output) {

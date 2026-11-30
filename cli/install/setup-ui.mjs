@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 import { stripVTControlCharacters } from 'node:util';
 
-const stages = ['Verificando o ambiente', 'Verificando ferramentas e SDKs', 'Preparando os fontes',
+const installStages = ['Verificando o ambiente', 'Verificando ferramentas e SDKs', 'Preparando os fontes',
                 'Compilando o aplicativo', 'Instalando o aplicativo'];
-const done = ['Ambiente verificado', 'Ferramentas e SDKs disponíveis', 'Fontes preparados',
+const installDone = ['Ambiente verificado', 'Ferramentas e SDKs disponíveis', 'Fontes preparados',
               'Aplicativo compilado', 'Aplicativo instalado'];
 const thanks = 'Obrigado por apoiar Augustos0204 e a NoctaCore!';
 const support = 'https://github.com/augustos0204/deskonnect';
@@ -17,7 +17,11 @@ const logo = [
 ];
 const clean = text => stripVTControlCharacters(text).replace(/[\x00-\x1f\x7f]/g, ' ').trimEnd();
 
-export function setupLogger(stream = process.stderr, env = process.env) {
+export function setupLogger(stream = process.stderr, env = process.env, task = {}) {
+  const {stages = installStages, done = installDone, heading = 'Instalação local',
+    successTitle = 'Instalação concluída', errorTitle = 'Erro de instalação'} = task;
+  const total = stages.length;
+  const summary = message => task.heading ? message.split('\n') : ['Aplicativo: ' + message, thanks, support];
   const interactive = Boolean(stream.isTTY && env.TERM !== 'dumb' && !env.CI &&
                               stream.columns >= 40 && stream.rows >= 22);
   const color = interactive && !('NO_COLOR' in env);
@@ -37,7 +41,7 @@ export function setupLogger(stream = process.stderr, env = process.env) {
     };
     const rule = title => '├─ ' + title + ' ' + '─'.repeat(Math.max(0, width - title.length - 1)) + '┤';
     const lines = ['┌' + '─'.repeat(width + 2) + '┐'];
-    const labels = ['', '', 'Deskonnect', 'Instalação local', platform + ' · ' + arch, ''];
+    const labels = ['', '', 'Deskonnect', heading, platform + ' · ' + arch, ''];
     for (const [i, [back, front]] of logo.entries()) {
       const glyph = back + front;
       const text = glyph.padEnd(23) + labels[i];
@@ -54,19 +58,25 @@ export function setupLogger(stream = process.stderr, env = process.env) {
       else if (i === stage) lines.push(row((state === 'error' ? '✗ ' : '› ') + name + '  ' + elapsed, state === 'error' ? '31' : '96'));
       else lines.push(row('· ' + name, '2'));
     }
-    lines.push(row('█'.repeat(completed * 3) + '░'.repeat((5 - completed) * 3) + '   ' + completed + ' de 5 concluídas'));
-    const title = state === 'error' ? 'Erro de instalação' : state === 'success' ? 'Instalação concluída' :
+    lines.push(row('█'.repeat(completed * 3) + '░'.repeat((total - completed) * 3) + '   ' + completed + ' de ' + total + ' concluídas'));
+    const title = state === 'error' ? errorTitle : state === 'success' ? successTitle :
       stage === 3 ? 'Saída da compilação' : 'Atividade';
     lines.push(rule(title));
     if (state === 'running') {
       const count = Math.max(1, Math.min(5, stream.rows - lines.length - 4));
       for (let i = 0; i < count; i++) lines.push(row(logs.slice(-count)[i] || ''));
     } else {
-      const details = state === 'success' ? ['Aplicativo: ' + message, thanks, support] :
-        [...logs.slice(-3), ...message.split(/\r?\n/)];
+      const details = state === 'success' ? summary(message) :
+        [...message.split(/\r?\n/), ...(stage === 1 && !task.heading ? [] : logs.slice(-3))];
       for (const detail of details) {
-        const text = clean(detail);
-        for (let i = 0; i < Math.max(1, text.length); i += width) lines.push(row(text.slice(i, i + width)));
+        let text = clean(detail);
+        while (text.length > width) {
+          const space = text.lastIndexOf(' ', width);
+          const split = space > 0 ? space : width;
+          lines.push(row(text.slice(0, split)));
+          text = text.slice(split).trimStart();
+        }
+        lines.push(row(text));
       }
     }
     const footer = state === 'running' && width < 45 ? 'Ctrl+C  Cancelar' :
@@ -97,7 +107,7 @@ export function setupLogger(stream = process.stderr, env = process.env) {
     interactive,
     banner() {
       started = Date.now();
-      if (!interactive) { writeLine('Deskonnect · Instalação local · ' + platform + ' ' + arch); return; }
+      if (!interactive) { writeLine('Deskonnect · ' + heading + ' · ' + platform + ' ' + arch); return; }
       active = true;
       stream.write('\x1b[?1049h\x1b[?25l');
       process.once('exit', restore);
@@ -112,7 +122,7 @@ export function setupLogger(stream = process.stderr, env = process.env) {
       started = Date.now();
       logs.length = 0;
       if (interactive) render();
-      else writeLine('[' + '#'.repeat(stage) + '-'.repeat(5 - stage) + ']  ' + (stage + 1) + '/5  ' + stages[stage]);
+      else writeLine('[' + '#'.repeat(stage) + '-'.repeat(total - stage) + ']  ' + (stage + 1) + '/' + total + '  ' + stages[stage]);
     },
     output(text) {
       if (!interactive) { writeLine(text); return; }
@@ -125,7 +135,7 @@ export function setupLogger(stream = process.stderr, env = process.env) {
     success(target) {
       restore();
       if (interactive) writeLine(frame('success', target));
-      else writeLine('[#####]  Instalação concluída\nAplicativo: ' + target + '\n' + thanks + '\n' + support);
+      else writeLine('[' + '#'.repeat(total) + ']  ' + successTitle + '\n' + summary(target).join('\n'));
     },
     fail(error) {
       restore();

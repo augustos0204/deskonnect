@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, installTools, manifestFor, prepareWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
+import { atLeast, deliver, download, installTools, manifestFor, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
 import { setupLogger } from '../install/setup-ui.mjs';
 
 async function sandbox(t) {
@@ -50,13 +50,13 @@ test('reports missing native requirements together, scoped to the OS', () => {
   assert.equal(systemRequirements('win32', {}, () => null).length, 3);
 });
 
-test('uses an active Windows developer shell without invoking vswhere', () => {
+test('uses an active Windows developer shell without invoking vswhere', async () => {
   const env = {VSCMD_ARG_TGT_ARCH: 'x64'};
   assert.equal(windowsBuildEnvironment(env, 'x64', () => '', () => assert.fail('unexpected command')), env);
-  prepareWindowsBuildTools(env, 'x64', () => '', () => assert.fail('unexpected command'));
+  await prepareWindowsBuildTools(env, 'x64', () => '', () => assert.fail('unexpected command'));
 });
 
-test('provisions Windows build tools and verifies the activated compiler and SDK', () => {
+test('provisions Windows build tools and verifies the activated compiler and SDK', async () => {
   const installation = 'C:\\Custom VS & SDK';
   const env = {'ProgramFiles(x86)': 'C:\\Program Files (x86)'};
   for (const [arch, existing, compiler] of [
@@ -64,7 +64,7 @@ test('provisions Windows build tools and verifies the activated compiler and SDK
     ['x64', true, 'x86.x64'],
   ]) {
     let installed = false;
-    prepareWindowsBuildTools(env, arch, (_, __, current) => current.INCLUDE ? '' : null,
+    await prepareWindowsBuildTools(env, arch, (_, __, current) => current.INCLUDE ? '' : null,
       (cmd, args, options) => {
         if (cmd.endsWith('vswhere.exe'))
           return {status: 0, stdout: existing || installed ? installation : ''};
@@ -90,7 +90,7 @@ test('provisions Windows build tools and verifies the activated compiler and SDK
   }
 
   for (const status of [3010, 0x8a150109 | 0]) {
-    assert.throws(() => prepareWindowsBuildTools(env, 'x64', () => null, cmd =>
+    await assert.rejects(() => prepareWindowsBuildTools(env, 'x64', () => null, cmd =>
       cmd.endsWith('vswhere.exe') ? {status: 0, stdout: ''} : {status}), /Reinicie o Windows/);
   }
 });
@@ -258,4 +258,46 @@ test('refreshes the last five build lines inside one window and restores the ter
     log.success('/destino');
   }
   assert.match(text.split('\x1b[?1049l').at(-1), /Instalação concluída/);
+});
+
+test('removal retries only an exact Build Tools selector after a missing WinGet match', async () => {
+  const calls = [];
+  const inventory = (_, args) => {
+    assert.ok(args.includes('Microsoft.VisualStudio.Product.BuildTools') && args.includes('-all'));
+    return {status: 0, stdout: 'Ferramentas de Build do Visual Studio 2022'};
+  };
+  const log = {next() {}};
+  await uninstallWindowsBuildTools({}, log, inventory, (_, args) => {
+    calls.push(args);
+    return {status: calls.length === 1 ? 0x8a150014 | 0 : 0};
+  });
+  assert.deepEqual(calls.map(args => args.slice(0, 4)), [
+    ['uninstall', '--id', 'Microsoft.VisualStudio.2022.BuildTools', '--exact'],
+    ['uninstall', '--name', 'Ferramentas de Build do Visual Studio 2022', '--exact'],
+  ]);
+  let attempts = 0;
+  await assert.rejects(uninstallWindowsBuildTools({}, log, inventory, () => {
+    attempts++;
+    return {status: 5};
+  }), /código 5/);
+  assert.equal(attempts, 1);
+  await assert.rejects(uninstallWindowsBuildTools({}, log, inventory, () => ({status: 0x8a150014})), /winget list/);
+});
+
+test('Windows maintenance panel uses its own stages, completion and recovery text', () => {
+  let text = '';
+  const log = setupLogger({isTTY: true, columns: 80, rows: 26, write(chunk) { text += chunk; }}, {NO_COLOR: ''}, {
+    heading: 'Preparação do Windows', stages: ['Verificando', 'Preparando'], done: ['Verificado', 'Preparado'],
+    successTitle: 'Preparação concluída',
+  });
+  log.banner();
+  log.next();
+  log.next();
+  log.success('Execute npx deskonnect install.');
+  assert.match(text, /Preparação do Windows/);
+  const final = text.split('\x1b[?1049l').at(-1);
+  assert.match(final, /2 de 2 concluídas/);
+  assert.match(final, /Preparação concluída/);
+  assert.match(final, /Execute npx deskonnect install/);
+  assert.doesNotMatch(final, /Compilando|Aplicativo:/);
 });
