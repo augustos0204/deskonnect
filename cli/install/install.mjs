@@ -237,6 +237,21 @@ async function findAqt(env, probe) {
   }
 }
 
+async function qtInstallations(roots, kitName) {
+  const kits = [];
+  for (const root of new Set(roots)) {
+    const versions = await readdir(root).catch(error => {
+      if (['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) return [];
+      throw error;
+    });
+    for (const version of versions.filter(name => /^6\.\d+\.\d+$/.test(name))
+      .sort((a, b) => b.localeCompare(a, 'en', {numeric: true}))) {
+      kits.push(path.join(root, version, kitName));
+    }
+  }
+  return kits;
+}
+
 export async function prepareWindowsSdks(env, arch, log, {
   check = probeSdks, launch = command, capture = run, provision = installTools, probe = output
 } = {}) {
@@ -254,9 +269,29 @@ export async function prepareWindowsSdks(env, arch, log, {
     const sslDirs = ['OpenSSL', arm ? 'OpenSSL-Win64-ARM' : 'OpenSSL-Win64'].map(name =>
       path.join(env.ProgramFiles || 'C:\\Program Files', name));
     const installedSsl = () => sslDirs.find(root => existsSync(path.join(root, 'include', 'openssl', 'ssl.h')));
-    env = applySdkPaths(env, {qt: existsSync(qt) ? qt : undefined, ssl: env.OPENSSL_ROOT_DIR || installedSsl()});
     const initial = check(env, path.join(work, 'initial'));
     if (!initial.configured) throw new Error(initial.missing.join('\n'));
+    const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+    const binRoots = (env[pathKey] || '').split(path.delimiter)
+      .map(dir => dir.replace(/^"|"$/g, '')).filter(dir => path.isAbsolute(dir) && path.basename(dir).toLowerCase() === 'bin')
+      .map(dir => path.dirname(dir));
+    const vcpkg = [env.VCPKG_ROOT, env.USERPROFILE && path.join(env.USERPROFILE, 'vcpkg')].filter(Boolean)
+      .map(root => path.join(root, 'installed', arch + '-windows'));
+    const qtRoots = [qtDir, path.join(env.SystemDrive || 'C:', path.sep, 'Qt')];
+    const qtCandidates = initial.qt ? [] : [env.QTDIR, ...binRoots, ...await qtInstallations(qtRoots, path.basename(qt))];
+    let attempt = 0;
+    for (const [key, roots, marker] of [
+      ['qt', qtCandidates, 'bin/windeployqt.exe'],
+      ['ssl', [...vcpkg, ...sslDirs, ...binRoots], 'include/openssl/ssl.h']
+    ]) {
+      for (const root of new Set(roots)) {
+        if (initial[key]) break;
+        if (!root || !existsSync(path.join(root, marker))) continue;
+        const result = check(applySdkPaths(env, {[key]: root}), path.join(work, 'candidate-' + ++attempt));
+        if (result.configured && result[key]) initial[key] = result[key];
+      }
+      if (initial[key]) log.output?.('Reutilizando ' + (key === 'qt' ? 'Qt' : 'OpenSSL') + ': ' + initial[key]);
+    }
     const winget = wingetPath(env);
     const install = (id, args) => launch(winget, ['install', '--id', id, '--exact', '--source', 'winget',
       '--accept-package-agreements', '--accept-source-agreements', ...args], env, work, log);

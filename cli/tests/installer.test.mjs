@@ -385,3 +385,30 @@ test('Windows preparation provisions architecture-specific kits and shares valid
     assert.deepEqual(await preparedSdkEnvironment(env, arch, true), loaded);
   }
 });
+
+test('discovers existing Qt and vcpkg outside PATH and skips invalid Qt kits before provisioning', async t => {
+  const dir = await sandbox(t);
+  const env = {LOCALAPPDATA: dir, USERPROFILE: dir, SystemDrive: dir, PATH: ''};
+  const qt = path.join(dir, 'Qt', '6.9.3', 'msvc2022_64');
+  const incomplete = path.join(dir, 'Qt', '6.10.0', 'msvc2022_64');
+  const ssl = path.join(dir, 'vcpkg', 'installed', 'x64-windows');
+  for (const kit of [incomplete, qt]) {
+    await mkdir(path.join(kit, 'bin'), {recursive: true});
+    await writeFile(path.join(kit, 'bin', 'windeployqt.exe'), '');
+  }
+  await mkdir(path.join(ssl, 'include', 'openssl'), {recursive: true});
+  await writeFile(path.join(ssl, 'include', 'openssl', 'ssl.h'), '');
+  const checked = [];
+  await prepareWindowsSdks(env, 'x64', {next() {}}, {
+    provision() {}, launch: () => assert.fail('unexpected install'),
+    check(current) {
+      const prefixes = (current.CMAKE_PREFIX_PATH || '').split(';');
+      checked.push(...prefixes);
+      return {configured: true, missing: [], qt: prefixes.includes(qt) && qt, ssl: current.OPENSSL_ROOT_DIR === ssl && ssl};
+    }
+  });
+  assert.ok(checked.indexOf(incomplete) >= 0 && checked.indexOf(incomplete) < checked.indexOf(qt));
+  const saved = await preparedSdkEnvironment(env, 'x64', true);
+  assert.ok(saved.CMAKE_PREFIX_PATH.split(';').includes(qt));
+  assert.equal(saved.OPENSSL_ROOT_DIR, ssl);
+});

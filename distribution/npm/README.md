@@ -25,7 +25,7 @@ npx deskonnect prepare-windows
 npx deskonnect install
 ```
 
-A preparação detecta ou instala o MSVC e o Windows SDK e verifica os kits com o CMake. Se faltar o Qt, usa o WinGet para obter o aqtinstall e baixa o Qt 6.9.3 para MSVC da arquitetura do Node. Para OpenSSL, seleciona uma versão 3.x do pacote de desenvolvimento ShiningLight.OpenSSL.Dev. O Windows pode pedir elevação ou reinicialização. Após reiniciar, repita a preparação.
+A preparação detecta ou instala o MSVC e o Windows SDK e verifica os kits com o CMake. Antes de baixar, verifica o ambiente, kits MSVC da pasta Qt na unidade do sistema, QTDIR, pastas bin do PATH e instalações vcpkg em VCPKG_ROOT ou no perfil do usuário. O CMake testa os componentes e a vinculação para a arquitetura do Node. Se faltar o Qt, usa o WinGet para obter o aqtinstall e baixa o Qt 6.9.3 para MSVC da arquitetura do Node. Para OpenSSL, seleciona uma versão 3.x do pacote de desenvolvimento ShiningLight.OpenSSL.Dev. O Windows pode pedir elevação ou reinicialização. Após reiniciar, repita a preparação.
 
 Os caminhos validados são registrados em `%LOCALAPPDATA%\Deskonnect\sdk\<arquitetura>\kits.json`. O comando install reutiliza esses caminhos inclusive em um novo PowerShell. Para kits personalizados, defina CMAKE_PREFIX_PATH e OPENSSL_ROOT_DIR antes da primeira preparação. O tar do Windows também deve estar disponível.
 
