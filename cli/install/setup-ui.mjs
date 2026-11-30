@@ -29,6 +29,7 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
   const writeLine = text => stream.write(text + '\n');
   let stage = -1, started = 0, timer, active = false, previousFrame;
   const logs = [];
+  const transfers = new Map();
   const platform = {darwin: 'macOS', win32: 'Windows', linux: 'Linux'}[process.platform] || process.platform;
   const arch = process.platform === 'darwin' && process.arch === 'arm64' ? 'Apple Silicon' : process.arch;
 
@@ -60,11 +61,18 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
     }
     lines.push(row('█'.repeat(completed * 3) + '░'.repeat((total - completed) * 3) + '   ' + completed + ' de ' + total + ' concluídas'));
     const title = state === 'error' ? errorTitle : state === 'success' ? successTitle :
-      stage === 3 ? 'Saída da compilação' : 'Atividade';
+      transfers.size ? 'Downloads' : stage === 3 ? 'Saída da compilação' : 'Atividade';
     lines.push(rule(title));
     if (state === 'running') {
       const count = Math.max(1, Math.min(5, stream.rows - lines.length - 4));
-      for (let i = 0; i < count; i++) lines.push(row(logs.slice(-count)[i] || ''));
+      for (const [name, {received, size}] of transfers) {
+        const fraction = size > 0 ? Math.min(1, received / size) : 0;
+        const filled = Math.floor(fraction * 10);
+        const bar = size > 0 ? '█'.repeat(filled) + '░'.repeat(10 - filled) + ' ' + Math.floor(fraction * 100) + '%' : 'Baixando';
+        lines.push(row(bar + '  ' + (received / 1048576).toFixed(1) + ' MiB  ' + name));
+      }
+      const logCount = Math.max(0, count - transfers.size);
+      for (let i = 0; i < logCount; i++) lines.push(row(logs.slice(-logCount)[i] || ''));
     } else {
       const details = state === 'success' ? summary(message) :
         [...message.split(/\r?\n/), ...(stage === 1 && !task.heading ? [] : logs.slice(-3))];
@@ -123,6 +131,15 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
       logs.length = 0;
       if (interactive) render();
       else writeLine('[' + '#'.repeat(stage) + '-'.repeat(total - stage) + ']  ' + (stage + 1) + '/' + total + '  ' + stages[stage]);
+    },
+    progress(name, received, size) {
+      if (interactive) transfers.set(name, {received, size});
+    },
+    clearProgress() {
+      if (interactive && transfers.size) {
+        render();
+        transfers.clear();
+      }
     },
     output(text) {
       if (!interactive) { writeLine(text); return; }

@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, installTools, manifestFor, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
+import { atLeast, deliver, download, downloadArchives, installTools, manifestFor, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
 import { setupLogger } from '../install/setup-ui.mjs';
 
 async function sandbox(t) {
@@ -167,20 +167,19 @@ test('only downloads missing or incompatible tools and reuses the result', {skip
   const dir = await sandbox(t);
   const local = path.join(dir, "local");
   await mkdir(local);
-  const env = {PATH: local};
+  const env = {PATH: local + path.delimiter + process.env.PATH};
   await writeFile(path.join(local, 'cmake'), '#!/bin/sh\necho 3.9.0', {mode: 0o755});
   await writeFile(path.join(local, 'ninja'), '#!/bin/sh\necho 1.13', {mode: 0o755});
-  const manifest = await manifestFor(process.platform, process.arch);
+  const payload = path.join(dir, 'payload');
+  await mkdir(payload);
+  await writeFile(path.join(payload, 'cmake'), '#!/bin/sh\necho 3.31', {mode: 0o755});
+  const bytes = execFileSync('tar', ['-czf', '-', 'cmake'], {cwd: payload});
+  const asset = {bin: '.', url: 'https://example.org/cmake.tgz', sha256: createHash('sha256').update(bytes).digest('hex')};
   const calls = [];
-  async function extract(asset, dest) {
-    calls.push(asset);
-    const bin = path.join(dest, asset.bin);
-    await mkdir(bin, {recursive: true});
-    await writeFile(path.join(bin, 'cmake'), '#!/bin/sh\necho 3.31', {mode: 0o755});
-  }
-  await installTools(manifest, dir, env, extract);
-  await installTools(manifest, dir, env, extract);
-  assert.deepEqual(calls, [manifest.cmake]);
+  const fetchAsset = url => { calls.push(url.href); return new Response(bytes); };
+  await installTools({cmake: asset}, dir, env, undefined, fetchAsset);
+  await installTools({cmake: asset}, dir, env, undefined, fetchAsset);
+  assert.deepEqual(calls, [asset.url]);
 });
 
 test('delivery updates owned installations and preserves unrelated or failed destinations', async t => {
@@ -300,4 +299,45 @@ test('Windows maintenance panel uses its own stages, completion and recovery tex
   assert.match(final, /Preparação concluída/);
   assert.match(final, /Execute npx deskonnect install/);
   assert.doesNotMatch(final, /Compilando|Aplicativo:/);
+});
+
+test('batch transfers overlap, verify each file and abort active siblings on failure', async t => {
+  const dir = await sandbox(t);
+  const bytes = Buffer.from('archive');
+  const assets = ['first', 'second'].map(name => ({
+    url: 'https://example.org/' + name, sha256: createHash('sha256').update(bytes).digest('hex')
+  }));
+  let release;
+  const bothStarted = new Promise(resolve => { release = resolve; });
+  let started = 0;
+  const paths = await downloadArchives(assets, dir, undefined, async () => {
+    if (++started === 2) release();
+    await bothStarted;
+    return new Response(bytes);
+  });
+  for (const archive of paths) assert.deepEqual(await readFile(archive), bytes);
+  let cancelled = false;
+  await assert.rejects(downloadArchives(assets, dir, undefined, (url, {signal}) => {
+    if (url.pathname === '/first') return new Response(null, {status: 404});
+    return new Promise((_, reject) => signal.addEventListener('abort', () => {
+      cancelled = true;
+      reject(signal.reason);
+    }, {once: true}));
+  }), /first.*HTTP 404/);
+  assert.ok(cancelled);
+});
+
+test('renders separate download bars and reports bytes for unknown lengths', () => {
+  let text = '';
+  const log = setupLogger({isTTY: true, columns: 80, rows: 24, write(chunk) { text += chunk; }}, {NO_COLOR: ''});
+  log.banner();
+  try {
+    log.progress('a.zip', 1048576, 2097152);
+    log.progress('b.zip', 3145728, 0);
+    log.clearProgress();
+    assert.match(text, /█████░░░░░ 50%  1\.0 MiB  a\.zip/);
+    assert.match(text, /Baixando  3.0 MiB  b.zip/);
+  } finally {
+    log.success('output');
+  }
 });

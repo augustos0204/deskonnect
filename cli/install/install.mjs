@@ -222,11 +222,12 @@ export function systemRequirements(os, env, probe = output) {
   return missing;
 }
 
-export async function download(asset, filename, fetchAsset = fetch, onProgress) {
+export async function download(asset, filename, fetchAsset = fetch, onProgress, signal) {
   const url = new URL(asset.url);
   if (url.protocol !== 'https:' || !/^[a-f0-9]{64}$/.test(asset.sha256))
     throw new Error('URL ou SHA-256 inválido no manifesto.');
-  const response = await fetchAsset(url, {signal: AbortSignal.timeout(600_000)});
+  const timeout = AbortSignal.timeout(600_000);
+  const response = await fetchAsset(url, {signal: signal ? AbortSignal.any([timeout, signal]) : timeout});
   if (!response.ok || !response.body || (response.url && !response.url.startsWith('https://')))
     throw new Error('Falha no download de ' + url + ' (HTTP ' + response.status + ')');
   const hash = createHash('sha256');
@@ -243,20 +244,31 @@ export async function download(asset, filename, fetchAsset = fetch, onProgress) 
   if (hash.digest('hex') !== asset.sha256) throw new Error('SHA-256 incorreto: ' + url);
 }
 
-async function extractTool(asset, dir, env, extractor, log) {
+export async function downloadArchives(assets, work, log, fetchAsset = fetch) {
+  const controller = new AbortController();
+  const results = await Promise.allSettled(assets.map(async asset => {
+    const name = path.basename(new URL(asset.url).pathname);
+    const archive = path.join(work, name);
+    try {
+      log?.output('Baixando ' + name);
+      log?.progress(name, 0, 0);
+      await download(asset, archive, fetchAsset, (received, total) => log?.progress(name, received, total), controller.signal);
+      log?.output('SHA-256 verificado: ' + name);
+      return archive;
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        controller.abort(new Error('Falha no download de ' + name + ': ' + cause.message, {cause}));
+      throw controller.signal.reason;
+    }
+  }));
+  log?.clearProgress();
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  return results.map(result => result.value);
+}
+
+async function extractTool(archive, dir, env, extractor, log) {
   await mkdir(dir);
-  const name = path.basename(new URL(asset.url).pathname);
-  const archive = path.join(dir, name);
-  if (log) log.output('Baixando ' + name);
-  else console.error('Baixando ' + name);
-  let lastUpdate = 0;
-  await download(asset, archive, fetch, log?.interactive ? (received, total) => {
-    const now = Date.now();
-    if (now - lastUpdate < 500 && received !== total) return;
-    lastUpdate = now;
-    const percent = total > 0 ? Math.min(100, Math.floor(100 * received / total)) + '%  ' : '';
-    log.output(percent + (received / 1048576).toFixed(1) + ' MiB  ' + name);
-  } : undefined);
   if (extractor === 'tar') await command('tar', ['-xf', archive], env, dir, log);
   else await command('cmake', ['-E', 'tar', 'xf', archive], env, dir, log);
   await rm(archive);
@@ -267,11 +279,14 @@ function prepend(env, dir) {
   env[key] = dir + path.delimiter + (env[key] || '');
 }
 
-export async function installTools(manifest, work, env, extract = extractTool) {
-  for (const [name, minimum] of [['cmake', '3.24'], ['ninja', '1.10']]) {
-    if (atLeast(output(name, ['--version'], env), minimum)) continue;
+export async function installTools(manifest, work, env, log, fetchAsset = fetch) {
+  const missing = [['cmake', '3.24'], ['ninja', '1.10']].filter(([name, minimum]) =>
+    !atLeast(output(name, ['--version'], env), minimum));
+  const archives = await downloadArchives(missing.map(([name]) => manifest[name]), work, log, fetchAsset);
+  // Ninja uses CMake to extract its zip, including the CMake just downloaded.
+  for (const [index, [name, minimum]] of missing.entries()) {
     const dir = path.join(work, name);
-    await extract(manifest[name], dir, env, name === 'cmake' ? 'tar' : 'cmake');
+    await extractTool(archives[index], dir, env, name === 'cmake' ? 'tar' : 'cmake', log);
     prepend(env, path.join(dir, manifest[name].bin));
     if (!atLeast(output(name, ['--version'], env), minimum)) throw new Error('Ferramenta incompatível: ' + name);
   }
@@ -281,10 +296,11 @@ export async function rustTools(manifest, work, env, log) {
   const rust = output('rustc', ['-vV'], env);
   if (rust?.includes('host: ' + manifest.host) && atLeast(rust, '1.90') && atLeast(output('cargo', ['--version'], env), '1.90'))
     return;
+  const archives = await downloadArchives(manifest.rust, work, log);
   const prefix = path.join(work, 'rust');
   for (const [index, asset] of manifest.rust.entries()) {
     const dir = path.join(work, 'component-' + index);
-    await extractTool(asset, dir, env, 'cmake', log);
+    await extractTool(archives[index], dir, env, 'cmake', log);
     // Official standalone archives put the relocatable prefix inside their component directory.
     await cp(path.join(dir, asset.component), prefix, {recursive: true, verbatimSymlinks: true});
     await rm(dir, {recursive: true});
@@ -361,7 +377,7 @@ export async function installDeskonnect(log) {
   try {
     if (missing.length === 0 || (atLeast(output('cmake', ['--version'], env), '3.24')
                                  && atLeast(output('ninja', ['--version'], env), '1.10'))) {
-      await installTools(manifest, work, env, (...args) => extractTool(...args, log));
+      await installTools(manifest, work, env, log);
       const probe = spawnSync('cmake', ['-S', path.join(here, 'probe'), '-B', path.join(work, 'probe')], {env, encoding: 'utf8'});
       const report = (probe.stdout || '') + (probe.stderr || '');
       missing.push(...Array.from(report.matchAll(/^-- MISSING: (.+)$/gm), match => match[1]));
