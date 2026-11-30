@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { setupLogger } from './setup-ui.mjs';
-export { setupLogger };
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
 import { access, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { pathToFileURL } from 'node:url';
 
 const here = import.meta.dirname;
 async function command(cmd, args, env, cwd, log) {
@@ -239,7 +236,7 @@ export async function deliver(source, destination, name) {
   return target;
 }
 
-async function main(log) {
+export async function installDeskonnect(log) {
   log.banner();
   log.next();
   if (Number(process.versions.node.split('.')[0]) < 22)
@@ -248,9 +245,12 @@ async function main(log) {
   const manifest = await manifestFor(os, process.arch);
   if (os === 'linux' && !process.report.getReport().header.glibcVersionRuntime)
     throw new Error('O manifesto Linux requer glibc (GNU).');
-  const destination = process.env.INIT_CWD;
-  if (!destination || !path.isAbsolute(destination))
-    throw new Error('Execute npm install a partir da pasta de destino (INIT_CWD ausente).');
+  const destination = process.cwd();
+  const archive = path.join(here, '..', 'source.tar.gz');
+  const checkout = path.resolve(here, '../..');
+  const packaged = existsSync(archive);
+  if (!packaged && !existsSync(path.join(checkout, 'CMakePresets.json')))
+    throw new Error('Fontes do Deskonnect indisponíveis.');
   log.next();
   let env = {...process.env, CMAKE_GENERATOR: 'Ninja'};
   if (os === 'win32') {
@@ -274,19 +274,25 @@ async function main(log) {
     if (missing.length) throw new Error('Pré-requisitos para ' + os + '/' + process.arch + ':\n- ' + missing.join('\n- '));
     await rustTools(manifest, work, env, log);
     log.next();
-    const source = path.join(work, 'source');
-    await mkdir(source);
-    await command('tar', ['-xzf', path.join(here, 'source.tar.gz')], env, source, log);
+    const source = packaged ? path.join(work, 'source') : checkout;
+    if (packaged) {
+      await mkdir(source);
+      await command('tar', ['-xzf', archive], env, source, log);
+    }
     log.next();
+    const build = path.join(work, 'build');
+    const stage = path.join(work, 'app');
+    const config = ['--preset', 'desktop', '-B', build];
     if (os === 'linux') {
       const include = path.join(here, 'probe', 'linux-x11.cmake');
-      await command(process.execPath, [process.env.npm_execpath, 'run', 'configure', '--',
-        '-DCMAKE_PROJECT_deskonnect_INCLUDE=' + include], env, source, log);
+      config.push('-DCMAKE_PROJECT_deskonnect_INCLUDE=' + include);
     }
-    await command(process.execPath, [process.env.npm_execpath, 'run', 'build'], env, source, log);
+    await command('cmake', config, env, source, log);
+    await command('cmake', ['--build', build, '--config', 'Release', '--parallel', '8'], env, source, log);
+    await command('cmake', ['--install', build, '--config', 'Release', '--prefix', stage], env, source, log);
     log.next();
     const bundle = os === 'darwin';
-    const prefix = path.join(source, 'build/desktop/npm', bundle ? 'Deskonnect.app' : '');
+    const prefix = bundle ? path.join(stage, 'Deskonnect.app') : stage;
     const bin = path.join(prefix, bundle ? 'Contents/MacOS' : os === 'linux' ? 'bin' : '');
     const executables = ['deskonnect-desktop', 'deskonnect-core', bundle ? 'Deskonnect' : 'deskonnect'];
     if (os === 'win32') executables.push('deskonnect-daemon');
@@ -296,9 +302,4 @@ async function main(log) {
   } finally {
     await rm(work, {recursive: true, force: true});
   }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const log = setupLogger();
-  main(log).then(target => log.success(target)).catch(error => { log.fail(error); process.exitCode = 1; });
 }

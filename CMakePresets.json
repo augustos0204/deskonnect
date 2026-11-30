@@ -1,0 +1,16 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "desktop",
+      "displayName": "Deskonnect desktop",
+      "binaryDir": "${sourceDir}/build/desktop",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TAURI_UI": "ON",
+        "BUILD_INSTALLER": "ON",
+        "BUILD_TESTS": "OFF"
+      }
+    }
+  ]
+}

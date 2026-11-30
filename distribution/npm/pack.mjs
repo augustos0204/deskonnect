@@ -12,13 +12,16 @@ if (option !== undefined && (option !== '--stage' || !directory || process.argv.
 const stage = directory ? path.resolve(directory) : mkdtempSync(path.join(tmpdir(), 'deskonnect-pack-'));
 if (directory) mkdirSync(stage);
 try {
-  for (const file of ['install.mjs', 'setup-ui.mjs', 'manifests', 'probe', 'package.json', 'README.md'])
-    cpSync(path.join(here, file), path.join(stage, file), { recursive: true });
+  for (const file of ['package.json', 'README.md'])
+    cpSync(path.join(here, file), path.join(stage, file));
+  mkdirSync(path.join(stage, 'cli'));
+  for (const file of ['cli.mjs', 'commands', 'install'])
+    cpSync(path.join(root, 'cli', file), path.join(stage, 'cli', file), {recursive: true});
   for (const file of ['LICENSE', 'LICENSES'])
     cpSync(path.join(root, file), path.join(stage, file), { recursive: true });
   // Follow the source icon aliases while packing so Windows can extract without symlink privileges.
-  execFileSync('tar', ['-czhf', path.join(stage, 'source.tar.gz'), '--exclude=.DS_Store',
-    'CMakeLists.txt', 'package.json', 'scripts/desktop.mjs', 'cmake', 'deploy', 'docs', 'src',
+  execFileSync('tar', ['-czhf', path.join(stage, 'cli/source.tar.gz'), '--exclude=.DS_Store',
+    'CMakeLists.txt', 'CMakePresets.json', 'cmake', 'deploy', 'docs', 'src',
     'translations', 'LICENSE', 'LICENSES', 'tauri-ui/CMakeLists.txt', 'tauri-ui/native', 'tauri-ui/web',
     'tauri-ui/src-tauri/Cargo.toml', 'tauri-ui/src-tauri/Cargo.lock', 'tauri-ui/src-tauri/build.rs',
     'tauri-ui/src-tauri/src', 'tauri-ui/src-tauri/tauri.conf.json', 'tauri-ui/src-tauri/capabilities',

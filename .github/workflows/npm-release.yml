@@ -29,7 +29,7 @@ jobs:
       - name: Instalar ferramentas de release
         run: npm ci --prefix distribution/release --ignore-scripts
       - name: Testar o instalador e o pacote
-        run: node --test distribution/npm/tests/installer.test.mjs
+        run: node --test cli/tests/*.test.mjs distribution/npm/tests/*.test.mjs
       - name: Preparar pacote com os fontes
         run: |
           mkdir -p dist

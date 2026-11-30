@@ -39,6 +39,22 @@ Example cmake configuration:
 
 Configure with `-DBUILD_TAURI_UI=ON` and build the `deskonnect-desktop` target. This builds the Rust application, Qt controller, and core for the native host. The standard Qt build remains available. See the [desktop build guide](../../tauri-ui/README.md) and [discovery contract](server-discovery.md).
 
+### Deskonnect CLI
+
+Run `node cli/cli.mjs --help` from the checkout. The CLI uses the `desktop` CMake preset to build the desktop and installs the result in the directory where the command was invoked.
+
+To add a command, create a file such as `cli/commands/example.mjs`. Its filename without the extension becomes the command name. Export a `description` string for help and a `run(args)` function. The function receives the remaining arguments as an array and can return an exit code or a promise for one.
+
+```js
+export const description = 'Print the supplied arguments.';
+
+export function run(args) {
+  console.log(args.join(' '));
+}
+```
+
+The installation code, platform manifests, and SDK probes live in `cli/install/`. The npm packaging and publish metadata live in `distribution/npm/`.
+
 ### Windows Configuration
 
  It is recommended to use vcpkg to install the dependencies. The first time you configure Deskonnect, all dependencies other than Qt will be built. If you don't want to use vcpkg, you must manually setup the dependencies. However, that will not be covered by this document.

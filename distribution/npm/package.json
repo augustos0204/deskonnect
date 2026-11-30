@@ -10,20 +10,16 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Instalador que compila Deskonnect para o sistema local",
+  "description": "CLI para instalar o Deskonnect no sistema local",
   "license": "GPL-2.0-only WITH LicenseRef-OpenSSL-Exception",
   "engines": {
     "node": ">=22"
   },
-  "scripts": {
-    "postinstall": "node install.mjs"
+  "bin": {
+    "deskonnect": "cli/cli.mjs"
   },
   "files": [
-    "install.mjs",
-    "setup-ui.mjs",
-    "manifests",
-    "probe",
-    "source.tar.gz",
+    "cli/",
     "LICENSE",
     "LICENSES"
   ]

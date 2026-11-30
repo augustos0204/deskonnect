@@ -6,7 +6,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, installTools, manifestFor, rustTools, setupLogger, systemRequirements, windowsBuildEnvironment } from '../install.mjs';
+import { atLeast, deliver, download, installTools, manifestFor, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
+import { setupLogger } from '../install/setup-ui.mjs';
 
 async function sandbox(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'deskonnect test-'));
@@ -159,22 +160,6 @@ test('delivery updates owned installations and preserves unrelated or failed des
   await deliver(app, dest, 'Deskonnect');
   assert.equal(await read(), 'v2');
   assert.ok(!(await readdir(dest)).includes('.deskonnect-install.lock'));
-});
-
-test('public npm tarball contains build sources without local build products', async t => {
-  const dir = await sandbox(t);
-  execFileSync(process.execPath, [path.resolve(import.meta.dirname, '../pack.mjs')], {
-    cwd: dir, env: {...process.env, npm_config_cache: path.join(dir, 'cache')}, stdio: 'pipe'
-  });
-  const [tgz] = (await readdir(dir)).filter(n => n.endsWith('.tgz'));
-  execFileSync('tar', ['-xf', tgz], {cwd: dir});
-  const pkg = JSON.parse(await readFile(path.join(dir, 'package/package.json')));
-  assert.equal(pkg.name, '@noctacore/deskonnect');
-  assert.equal(pkg.scripts.postinstall, 'node install.mjs');
-  const files = execFileSync('tar', ['-tf', 'package/source.tar.gz'], {cwd: dir, encoding: 'utf8'}).split('\n');
-  for (const entry of ['scripts/desktop.mjs', 'src/apps/res/Deskonnect.icns', 'tauri-ui/src-tauri/Cargo.lock'])
-    assert.ok(files.includes(entry));
-  assert.ok(!files.some(f => /(^|\/)(\.git|target|build|node_modules)(\/|$)/.test(f)));
 });
 
 test('official portable toolchain builds a Rust program', {

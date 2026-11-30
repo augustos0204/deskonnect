@@ -44,7 +44,7 @@ CMakeFiles/*
 # vscode folder
 /.vscode
 
-# The npm package ships the existing desktop build entry point.
+# Desktop development entry point.
 /scripts/*
 !/scripts/desktop.mjs
 
