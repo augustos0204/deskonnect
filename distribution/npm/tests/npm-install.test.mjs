@@ -37,6 +37,10 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
   const destination = path.join(consumer, 'install destination');
   await mkdir(destination);
   const install = environment => npm(['exec', '--offline', '--', 'deskonnect', 'install'], destination, environment);
+  if (process.platform === 'win32') {
+    const prepared = npm(['exec', '--offline', '--', 'deskonnect', 'prepare-windows'], destination, env);
+    assert.equal(prepared.status, 0, prepared.stdout + prepared.stderr);
+  }
   const toolchain = path.join(root, 'missing.cmake');
   await writeFile(toolchain, 'set(CMAKE_DISABLE_FIND_PACKAGE_Qt6 TRUE)\nset(CMAKE_DISABLE_FIND_PACKAGE_OpenSSL TRUE)\n');
   const failed = install({...env, CMAKE_TOOLCHAIN_FILE: toolchain});

@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, downloadArchives, installTools, manifestFor, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
+import { atLeast, deliver, download, downloadArchives, installTools, manifestFor, preparedSdkEnvironment, prepareWindowsSdks, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
 import { setupLogger } from '../install/setup-ui.mjs';
 
 async function sandbox(t) {
@@ -339,5 +339,37 @@ test('renders separate download bars and reports bytes for unknown lengths', () 
     assert.match(text, /Baixando  3.0 MiB  b.zip/);
   } finally {
     log.success('output');
+  }
+});
+
+test('Windows preparation provisions architecture-specific kits and shares validated paths across sessions', async t => {
+  const dir = await sandbox(t);
+  const env = {LOCALAPPDATA: dir, ProgramFiles: dir, PATH: dir};
+  const log = {next() {}};
+  for (const arch of ['x64', 'arm64']) {
+    const calls = [];
+    const kits = {qt: path.join(dir, arch, 'Qt'), ssl: path.join(dir, arch, 'SSL')};
+    await assert.rejects(preparedSdkEnvironment(env, arch, true), /prepare-windows/);
+    const dependencies = {
+      provision() {},
+      capture() { return '4.0.0\r\n3.5.9\r\n3.5.10\r\n'; },
+      launch(cmd, args) { calls.push(args); },
+      check(current, build) {
+        return path.basename(build) === 'initial' ? {configured: true} : {...kits, missing: []};
+      }
+    };
+    await prepareWindowsSdks(env, arch, log, dependencies);
+    assert.equal(calls[0][2], 'miurahr.aqtinstall');
+    assert.ok(calls[1].includes(arch === 'x64' ? 'win64_msvc2022_64' : 'win64_msvc2022_arm64'));
+    assert.ok(calls[2].includes('ShiningLight.OpenSSL.Dev') && calls[2].includes(arch) && calls[2].includes('3.5.10'));
+    const loaded = await preparedSdkEnvironment({...env}, arch, true);
+    assert.equal(loaded.OPENSSL_ROOT_DIR, kits.ssl);
+    assert.ok(loaded.CMAKE_PREFIX_PATH.split(';').includes(kits.qt));
+    assert.ok(loaded.PATH.includes(path.join(kits.qt, 'bin')));
+    await prepareWindowsSdks(env, arch, log, {...dependencies, check: () => ({...kits, configured: true, missing: []}),
+      launch: () => assert.fail('already prepared')});
+    await assert.rejects(prepareWindowsSdks(env, arch, log, {...dependencies, check: (_, build) =>
+      ({...kits, configured: true, missing: path.basename(build) === 'final' ? ['erro de validação'] : []})}), /erro de validação/);
+    assert.deepEqual(await preparedSdkEnvironment(env, arch, true), loaded);
   }
 });

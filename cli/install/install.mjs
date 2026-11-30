@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
 import { access, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -122,7 +122,6 @@ export async function prepareWindowsBuildTools(env, arch, probe = output, execut
   const check = () => windowsToolGaps(windowsBuildEnvironment(env, arch, probe, execute), arch, probe);
   if (!check().length) return;
 
-  log?.next();
   const compiler = arch === 'arm64' ? 'ARM64' : 'x86.x64';
   const components = [
     '--add', 'Microsoft.VisualStudio.Workload.VCTools',
@@ -155,7 +154,6 @@ export async function prepareWindowsBuildTools(env, arch, probe = output, execut
   }
 
   checkWindowsResult(result);
-  log?.next();
   const missing = check();
   if (missing.length) throw new Error(missing.join('\n'));
 }
@@ -175,6 +173,103 @@ function checkWindowsResult(result) {
   if (result.error || result.status !== 0)
     throw new Error('Falha na operação dos Build Tools: ' +
       (result.error?.message || result.signal || 'código ' + result.status));
+}
+
+function probeSdks(env, build) {
+  const result = spawnSync('cmake', ['-S', path.join(here, 'probe'), '-B', build], {env, encoding: 'utf8'});
+  const report = (result.stdout || '') + (result.stderr || '');
+  const missing = Array.from(report.matchAll(/^-- MISSING: (.+)$/gm), m => m[1].trim());
+  if (result.status !== 0) missing.push(report.trim() || result.error?.message || 'Falha ao configurar o compilador e o SDK.');
+  return {missing, configured: result.status === 0, qt: report.match(/^-- QT_KIT: (.+)$/m)?.[1].trim(),
+    ssl: report.match(/^-- SSL_KIT: (.+)$/m)?.[1].trim()};
+}
+
+function sdkDirectory(env, arch) {
+  return path.join(env.LOCALAPPDATA, 'Deskonnect', 'sdk', arch);
+}
+
+function applySdkPaths(env, {qt, ssl}) {
+  const result = {...env};
+  const prefixes = [qt, ssl].filter(Boolean);
+  if (prefixes.length)
+    result.CMAKE_PREFIX_PATH = [...prefixes, env.CMAKE_PREFIX_PATH].filter(Boolean).join(';');
+  for (const root of prefixes) prepend(result, path.join(root, 'bin'));
+  if (ssl) result.OPENSSL_ROOT_DIR = ssl;
+  return result;
+}
+
+export async function preparedSdkEnvironment(env, arch, required = false) {
+  if (!env.LOCALAPPDATA) throw new Error('LOCALAPPDATA indisponível.');
+  try {
+    const kits = JSON.parse(await readFile(path.join(sdkDirectory(env, arch), 'kits.json'), 'utf8'));
+    if (![kits?.qt, kits?.ssl].every(root => typeof root === 'string' && path.isAbsolute(root)))
+      throw new Error('Caminhos de SDK inválidos.');
+    return applySdkPaths(env, kits);
+  } catch (error) {
+    if (!required && (error.code === 'ENOENT' || error instanceof SyntaxError || error.message === 'Caminhos de SDK inválidos.')) return env;
+    throw new Error('Prepare os SDKs primeiro com npx deskonnect prepare-windows. ' + error.message);
+  }
+}
+
+export async function prepareWindowsSdks(env, arch, log, {
+  check = probeSdks, launch = command, capture = run, provision = installTools
+} = {}) {
+  if (!env.LOCALAPPDATA) throw new Error('LOCALAPPDATA indisponível.');
+  const dir = sdkDirectory(env, arch);
+  const work = await mkdtemp(path.join(tmpdir(), 'deskonnect-sdk-'));
+  try {
+    env = await preparedSdkEnvironment({...env, CC: env.CC || 'cl', CXX: env.CXX || 'cl', CMAKE_GENERATOR: 'Ninja'}, arch);
+    await provision(await manifestFor('win32', arch), work, env, log);
+    const qtVersion = '6.9.3';
+    const arm = arch === 'arm64';
+    const qtArch = arm ? 'win64_msvc2022_arm64' : 'win64_msvc2022_64';
+    const qtDir = path.join(dir, 'Qt');
+    const qt = path.join(qtDir, qtVersion, qtArch.replace('win64_', ''));
+    const sslDirs = ['OpenSSL', arm ? 'OpenSSL-Win64-ARM' : 'OpenSSL-Win64'].map(name =>
+      path.join(env.ProgramFiles || 'C:\\Program Files', name));
+    const installedSsl = () => sslDirs.find(root => existsSync(path.join(root, 'include', 'openssl', 'ssl.h')));
+    env = applySdkPaths(env, {qt: existsSync(qt) ? qt : undefined, ssl: env.OPENSSL_ROOT_DIR || installedSsl()});
+    const initial = check(env, path.join(work, 'initial'));
+    if (!initial.configured) throw new Error(initial.missing.join('\n'));
+    const winget = wingetPath(env);
+    const install = (id, args) => launch(winget, ['install', '--id', id, '--exact', '--source', 'winget',
+      '--accept-package-agreements', '--accept-source-agreements', ...args], env, work, log);
+    log.next();
+    if (!initial.qt) {
+      const linkDir = path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links');
+      prepend(env, linkDir);
+      if (!output('aqt', ['version'], env) && !existsSync(path.join(linkDir, 'aqt_x64.exe')))
+        await install('miurahr.aqtinstall', ['--scope', 'user', '--architecture', 'x64']);
+      const aqt = existsSync(path.join(linkDir, 'aqt_x64.exe')) ? path.join(linkDir, 'aqt_x64.exe') : 'aqt';
+      await launch(aqt, ['install-qt', arm ? 'windows_arm64' : 'windows', 'desktop', qtVersion, qtArch,
+        '--outputdir', qtDir], env, work, log);
+    }
+    log.next();
+    if (!initial.ssl) {
+      const id = 'ShiningLight.OpenSSL.Dev';
+      const versions = capture(winget, ['show', '--id', id, '--exact', '--source', 'winget', '--versions',
+        '--accept-source-agreements'], env, work, true);
+      const available = [...versions.matchAll(/^\s*(3\.\d+\.\d+)\s*$/gm)].map(m => m[1]);
+      available.sort((a, b) => b.localeCompare(a, 'en', {numeric: true}));
+      if (!available.length) throw new Error('WinGet não encontrou uma versão 3.x de ' + id + '.');
+      await install(id, ['--architecture', arch, '--version', available[0]]);
+    }
+    log.next();
+    const configured = applySdkPaths(env, {qt: initial.qt || qt, ssl: initial.ssl || installedSsl()});
+    const verified = check(configured, path.join(work, 'final'));
+    if (verified.missing.length || !verified.qt || !verified.ssl)
+      throw new Error('Falha na validação dos SDKs pelo CMake.\n' + verified.missing.join('\n'));
+    await mkdir(dir, {recursive: true});
+    const staging = path.join(dir, randomUUID() + '.tmp');
+    try {
+      await writeFile(staging, JSON.stringify({qt: verified.qt, ssl: verified.ssl}));
+      await rename(staging, path.join(dir, 'kits.json'));
+    } finally {
+      await rm(staging, {force: true});
+    }
+  } finally {
+    await rm(work, {recursive: true, force: true});
+  }
 }
 
 export async function uninstallWindowsBuildTools(env, log, execute = spawnSync, launch = streamProcess) {
@@ -367,7 +462,7 @@ export async function installDeskonnect(log) {
   log.next();
   let env = {...process.env, CMAKE_GENERATOR: 'Ninja'};
   if (os === 'win32') {
-    env = windowsBuildEnvironment(env, process.arch);
+    env = await preparedSdkEnvironment(windowsBuildEnvironment(env, process.arch), process.arch, true);
     env.CC ||= 'cl';
     env.CXX ||= 'cl';
   }
@@ -378,18 +473,15 @@ export async function installDeskonnect(log) {
     if (missing.length === 0 || (atLeast(output('cmake', ['--version'], env), '3.24')
                                  && atLeast(output('ninja', ['--version'], env), '1.10'))) {
       await installTools(manifest, work, env, log);
-      const probe = spawnSync('cmake', ['-S', path.join(here, 'probe'), '-B', path.join(work, 'probe')], {env, encoding: 'utf8'});
-      const report = (probe.stdout || '') + (probe.stderr || '');
-      missing.push(...Array.from(report.matchAll(/^-- MISSING: (.+)$/gm), match => match[1]));
-      if (probe.status !== 0) missing.push(report.trim() || 'Falha ao configurar o compilador e o SDK.');
+      missing.push(...probeSdks(env, path.join(work, 'probe')).missing);
     } else {
       missing.push('A verificação do SDK Qt e do OpenSSL será concluída após corrigir os requisitos acima.');
     }
     if (missing.length) {
-      const heading = windowsToolsReady ? 'MSVC e Windows SDK disponíveis. Confira os requisitos locais abaixo. Qt e OpenSSL precisam ser instalados separadamente:' :
+      const heading = windowsToolsReady ? 'MSVC e Windows SDK disponíveis. A preparação dos SDKs está incompleta:' :
         'Pré-requisitos para ' + os + '/' + process.arch + ':';
       throw new Error(heading + '\n- ' + missing.join('\n- ') +
-        (os === 'win32' ? '\nDepois de configurar o ambiente, repita npx deskonnect install.' : ''));
+        (os === 'win32' ? '\nExecute npx deskonnect prepare-windows e depois npx deskonnect install.' : ''));
     }
     await rustTools(manifest, work, env, log);
     log.next();
@@ -402,6 +494,7 @@ export async function installDeskonnect(log) {
     const build = path.join(work, 'build');
     const stage = path.join(work, 'app');
     const config = ['--preset', 'desktop', '-B', build];
+    if (os === 'win32') config.push('-DOPENSSL_ROOT_DIR=' + env.OPENSSL_ROOT_DIR);
     if (os === 'linux') {
       const include = path.join(here, 'probe', 'linux-x11.cmake');
       config.push('-DCMAKE_PROJECT_deskonnect_INCLUDE=' + include);

@@ -4,6 +4,8 @@ Com Node.js 22 ou superior, instale a CLI e execute o comando de instalação na
 
 ```sh
 npm i @noctacore/deskonnect
+# No Windows, prepare os SDKs antes da primeira instalação:
+# npx deskonnect prepare-windows
 npx deskonnect install
 ```
 
@@ -13,24 +15,19 @@ O fonte acompanha o pacote. A instalação seleciona um manifesto por sistema e 
 
 O SDK Qt 6.7+ (Core, Widgets, Network, LinguistTools), OpenSSL 3 de desenvolvimento e um compilador C++20 devem estar disponíveis para a arquitetura local. Para SDKs fora dos caminhos padrão, exporte CMAKE_PREFIX_PATH e OPENSSL_ROOT_DIR. No macOS são necessários o SDK/Clang das Command Line Tools e macdeployqt. No Windows, execute o comando em um PowerShell comum. O instalador aproveita um ambiente MSVC ativo ou localiza o Visual Studio/Build Tools com vswhere e carrega VsDevCmd para a arquitetura do Node. Se necessário, abra o [Visual Studio Installer](https://visualstudio.microsoft.com/visual-cpp-build-tools/), selecione “Desenvolvimento para desktop com C++”, as ferramentas MSVC para sua arquitetura e o Windows SDK em “Componentes individuais”. O [Windows SDK](https://developer.microsoft.com/en-us/windows/downloads/windows-sdk/) também tem instalador próprio. O build ainda requer windeployqt e tar do Windows. No Linux com glibc são necessários Qt DBus, GTK 3, WebKitGTK 4.1, X11, libei, libportal, xkbcommon e os respectivos pacotes de desenvolvimento. O instalador informa os requisitos ausentes. A configuração do projeto verifica o SDK e as bibliotecas antes de compilar.
 
-## Preparar os Build Tools no Windows
+## Preparar o Windows
 
-Se faltarem o MSVC ou o Windows SDK, instale a CLI e execute no PowerShell:
+Na pasta de destino, execute em um PowerShell comum:
 
 ```powershell
+npm install @noctacore/deskonnect
 npx deskonnect prepare-windows
-```
-
-O comando usa a arquitetura do Node (x64 ou ARM64). Se já houver um ambiente compatível, ele termina sem instalar nada. Se encontrar uma instalação do Visual Studio, adiciona os componentes C++ e o Windows SDK à instância localizada pelo `vswhere`. Em uma máquina sem Visual Studio, usa o WinGet para instalar o Visual Studio 2022 Build Tools e aceitar os termos do pacote e da fonte. O Windows pode pedir elevação. Se houver solicitação de reinicialização, reinicie e execute o comando novamente.
-
-A preparação mostra a detecção, a instalação e a validação no painel do terminal. Depois de preparar o MSVC e o Windows SDK, o build requer o kit Qt 6.7+ para MSVC (Core, Widgets, Network, LinguistTools e windeployqt), OpenSSL 3 de desenvolvimento da mesma arquitetura e tar. Se já instalou os kits fora dos caminhos padrão, ajuste este exemplo para as pastas reais no PowerShell:
-
-```powershell
-$env:CMAKE_PREFIX_PATH = 'C:\Qt\6.9.3\msvc2022_64'
-$env:Path = "$env:CMAKE_PREFIX_PATH\bin;$env:Path"
-$env:OPENSSL_ROOT_DIR = 'C:\Program Files\OpenSSL-Win64'
 npx deskonnect install
 ```
+
+A preparação detecta ou instala o MSVC e o Windows SDK e verifica os kits com o CMake. Se faltar o Qt, usa o WinGet para obter o aqtinstall e baixa o Qt 6.9.3 para MSVC da arquitetura do Node. Para OpenSSL, seleciona uma versão 3.x do pacote de desenvolvimento ShiningLight.OpenSSL.Dev. O Windows pode pedir elevação ou reinicialização. Após reiniciar, repita a preparação.
+
+Os caminhos validados são registrados em `%LOCALAPPDATA%\Deskonnect\sdk\<arquitetura>\kits.json`. O comando install reutiliza esses caminhos inclusive em um novo PowerShell. Para kits personalizados, defina CMAKE_PREFIX_PATH e OPENSSL_ROOT_DIR antes da primeira preparação. O tar do Windows também deve estar disponível.
 
 Para remover a instalação independente dos Build Tools 2022, execute `npx deskonnect prepare-windows --uninstall`. Isso afeta outros projetos que usam essas ferramentas. A CLI procura o pacote exato pelo ID do WinGet e, quando o ID não corresponde ao registro local, tenta o nome exato da instalação. Para reinstalar, execute `npx deskonnect prepare-windows`.
 
