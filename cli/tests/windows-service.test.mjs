@@ -67,6 +67,14 @@ test('native transaction copies verified files, restores a failed update and rem
       const transaction = script.slice(script.indexOf('# SPDX'), script.lastIndexOf('$root = Join-Path ([Environment]'));
       const invocation = script.slice(script.lastIndexOf('Invoke-DaemonChange '));
       const mocks = `
+function Get-NetFirewallRule { if (Test-Path "$env:TEST_STATE.rule") { return [pscustomobject]@{Name='NoctaCore.Deskonnect.CLI.Server'} } }
+function Get-NetFirewallApplicationFilter { @{ Program=[IO.File]::ReadAllText("$env:TEST_STATE.rule") } }
+function Remove-NetFirewallRule { Remove-Item -LiteralPath "$env:TEST_STATE.rule" }
+function New-NetFirewallRule($Program, $Profile, $RemoteAddress, $Protocol, $Direction, $Action) {
+  if ($Profile -ne 'Private' -or $RemoteAddress -ne 'LocalSubnet' -or $Protocol -ne 'TCP' -or
+      $Direction -ne 'Inbound' -or $Action -ne 'Allow') { throw 'unexpected firewall scope' }
+  [IO.File]::WriteAllText("$env:TEST_STATE.rule", $Program)
+}
 function Get-Daemon {
   if (Test-Path -LiteralPath $env:TEST_STATE) {
     return (Get-Content -LiteralPath $env:TEST_STATE -Raw | ConvertFrom-Json)
@@ -95,6 +103,7 @@ $root = $env:TEST_ROOT
     const install = async () => installWindowsService(stage, await mkdtemp(path.join(root, 'work')), env, log, launch);
     const remove = () => uninstallWindowsService(env, log, launch);
     await install();
+    assert.equal(await readFile(state + '.rule', 'utf8'), path.join(installRoot, 'app', 'deskonnect-core.exe'));
     assert.equal(await readFile(current, 'utf8'), 'first build');
     assert.equal(await readFile(path.join(installRoot, 'app/plugins/qt.dll'), 'utf8'), 'first build');
     await assert.rejects(access(path.join(installRoot, 'app/deskonnect-desktop.exe')));
@@ -112,6 +121,7 @@ $root = $env:TEST_ROOT
     await remove();
     await remove();
     await assert.rejects(access(installRoot));
+    await assert.rejects(access(state + '.rule'));
     await writeFile(state, JSON.stringify({PathName: 'foreign', State: 'Running'}));
     await assert.rejects(remove(), /outra instalação/);
     assert.equal(JSON.parse(await readFile(state)).PathName, 'foreign');

@@ -35,7 +35,7 @@ Para remover a instalação independente dos Build Tools 2022, execute `npx desk
 
 ## Instalar o serviço do Windows
 
-Feche o Deskonnect e execute `npx deskonnect install`. Após entregar o aplicativo, a CLI pede elevação pelo UAC para a etapa do serviço. O Windows PowerShell copia o daemon, o core e suas DLLs do build validado para `%ProgramFiles%\Deskonnect CLI Service\app`, registra o serviço Deskonnect com início automático e confirma que está em execução. A TUI acompanha a operação. O instalador npm usa as ferramentas nativas do Windows e dispensa WiX e o SDK .NET.
+Feche o Deskonnect e execute `npx deskonnect install`. Após entregar o aplicativo, a CLI pede elevação pelo UAC para a etapa do serviço. O Windows PowerShell copia o daemon, o core e suas DLLs do build validado para `%ProgramFiles%\Deskonnect CLI Service\app`, registra o serviço Deskonnect com início automático e confirma que está em execução. A CLI também registra uma regra de entrada TCP para o executável protegido do core, limitada à sub-rede local no perfil de rede Privado. A remoção do serviço exclui essa regra. A TUI acompanha a operação. O instalador npm usa as ferramentas nativas do Windows e dispensa WiX e o SDK .NET.
 
 Para usar apenas o aplicativo na sessão do usuário, execute `npx deskonnect install --no-service`. Para remover o serviço e sua cópia protegida dos binários, execute `npx deskonnect install --uninstall`. A CLI verifica a marca de propriedade e o caminho registrado antes de atualizar ou remover. Se o serviço pertencer a um MSI anterior, desinstale esse pacote em **Aplicativos instalados** antes de migrar. O aplicativo local e os SDKs são independentes da remoção do serviço.
 

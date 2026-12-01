@@ -24,6 +24,18 @@ function Remove-Daemon {
     }
     throw 'service pending deletion'
 }
+function Update-ServerFirewall($remove) {
+    $name = 'NoctaCore.Deskonnect.CLI.Server'
+    $core = Join-Path $current 'deskonnect-core.exe'
+    $rule = Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Name -eq $name
+    if ($rule) {
+        if (($rule | Get-NetFirewallApplicationFilter).Program -ne $core) { throw 'foreign firewall rule' }
+        if ($remove) { $rule | Remove-NetFirewallRule }
+    } elseif (!$remove) {
+        New-NetFirewallRule -PolicyStore PersistentStore -Name $name -DisplayName 'Deskonnect CLI Server (LAN)' `
+            -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -Program $core | Out-Null
+    }
+}
 function Clear-Directory($dir) {
     if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
 }
@@ -77,7 +89,12 @@ function Invoke-DaemonChange($Mode, $Manifest, $Digest, $root) {
                 Stop-Daemon
                 Remove-Daemon
             }
-            if ($owned) { Clear-Directory $root }
+            if ($owned) {
+                $code = 86
+                Update-ServerFirewall $true
+                $code = 82
+                Clear-Directory $root
+            }
             exit 0
         }
         if ($Mode -ne 'install') { throw 'unexpected operation' }
@@ -112,6 +129,8 @@ function Invoke-DaemonChange($Mode, $Manifest, $Digest, $root) {
                 $created = $true
             }
             Start-Daemon
+            $code = 86
+            Update-ServerFirewall $false
         } catch {
             try {
                 if ($swapped -and ($created -or $service)) { Stop-Daemon }
