@@ -44,14 +44,18 @@ with tempfile.TemporaryDirectory() as directory:
                for s in states), events
     assert any(item["type"] == "error" for item in events), events
 
-    # Explicit quit must exit even if the owner keeps stdin open.
+    # Reopening the editor focuses it, and the bridge still serves state and quit while it is modal.
     with subprocess.Popen([sys.argv[1], "--tauri-bridge"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) as bridge:
         try:
-            bridge.stdin.write('{"action":"quit"}\n')
+            for action in ["topology", "topology", "snapshot", "quit"]:
+                bridge.stdin.write(json.dumps({"action": action}) + "\n")
             bridge.stdin.flush()
             assert bridge.wait(timeout=6) == 0
-            assert any(json.loads(line) == {"type": "window", "value": "quit"} for line in bridge.stdout)
+            events = [json.loads(line) for line in bridge.stdout]
+            assert not any(event["type"] == "error" for event in events), events
+            assert sum(event["type"] == "state" for event in events) >= 2, events
+            assert {"type": "window", "value": "quit"} in events
         finally:
             if bridge.poll() is None:
                 bridge.kill()

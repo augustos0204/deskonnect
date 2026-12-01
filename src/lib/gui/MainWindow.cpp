@@ -967,7 +967,7 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
   if (state == Started) {
     qDebug() << "recording that core has started";
     Settings::setValue(Settings::Gui::AutoStartCore, true);
-    if (m_coreProcess.mode() == CoreMode::Server &&
+    if (!m_trayIconManagedByBridge && m_coreProcess.mode() == CoreMode::Server &&
         !Settings::value(Settings::Gui::ShownServerFirstStartMessage).toBool()) {
       qDebug() << "starting core server for first time";
       messages::showFirstServerStartMessage(this);

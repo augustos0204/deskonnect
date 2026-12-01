@@ -334,9 +334,6 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
       window.showAndActivate();
     } else if (action == "help") {
       window.showHelpViewer();
-
-    } else if (action == "snapshot") {
-      // Also used when a webview reloads during an ongoing session.
     } else {
       sendEvent("error", QObject::tr("Unknown desktop command."));
       return;
@@ -344,7 +341,7 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
     publish();
   };
 
-  bool busy = false;
+  QString activeCommand;
   QByteArray pending;
   QTimer timer;
   QObject::connect(&timer, &QTimer::timeout, &app, [&] {
@@ -371,13 +368,30 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
             quitDesktop();
             return;
           }
-          if (busy) {
-            sendEvent("error", QObject::tr("Finish the current Deskflow dialog first."));
+          const auto action = command.value("action").toString();
+          if (action == "snapshot") {
+            publish();
             return;
           }
-          busy = true;
+          // Editors use a nested Qt event loop. Stopping a running session is safe
+          // while editing, but never re-enter a start/stop already in progress.
+          if (action == "stop" && activeCommand == "topology" && core.isStarted()) {
+            window.stopCore();
+            publish();
+            return;
+          }
+          if (auto *dialog = QApplication::activeModalWidget()) {
+            dialog->raise();
+            dialog->activateWindow();
+            return;
+          }
+          if (!activeCommand.isEmpty()) {
+            sendEvent("error", QObject::tr("The previous command is still running."));
+            return;
+          }
+          activeCommand = action;
           dispatch(command);
-          busy = false;
+          activeCommand.clear();
         });
       }
     }
