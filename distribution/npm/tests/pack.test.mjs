@@ -19,6 +19,9 @@ test('public npm tarball contains build sources without local build products', a
   assert.equal(pkg.scripts?.postinstall, undefined);
   assert.equal(pkg.bin.deskonnect, 'cli/cli.mjs');
   assert.match(await readFile(path.join(dir, 'package/cli/cli.mjs'), 'utf8'), /^#!\/usr\/bin\/env node/);
+  const installerFiles = await readdir(path.join(dir, 'package/cli/install'));
+  assert.ok(installerFiles.includes('windows-service.ps1'));
+  assert.ok(!installerFiles.includes('daemon.wxs'));
   const files = execFileSync('tar', ['-tf', 'package/cli/source.tar.gz'], {cwd: dir, encoding: 'utf8'}).split('\n');
   for (const entry of ['CMakePresets.json', 'src/apps/res/Deskonnect.icns', 'tauri-ui/src-tauri/Cargo.lock'])
     assert.ok(files.includes(entry));

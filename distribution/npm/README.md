@@ -35,11 +35,11 @@ Para remover a instalação independente dos Build Tools 2022, execute `npx desk
 
 ## Instalar o serviço do Windows
 
-Feche o Deskonnect e execute `npx deskonnect install`. No Windows, a última etapa gera e aplica um MSI exclusivo do daemon. Confirme o UAC quando solicitado. A CLI eleva apenas o msiexec e usa /quiet /norestart na instalação e na remoção. O painel acompanha a autorização, o início do MSI e a verificação do serviço. O aplicativo fica na pasta escolhida. O MSI instala o daemon, o core e as DLLs em Program Files, registra o serviço Deskonnect com início automático e o inicia. Use `Get-Service Deskonnect` para conferir. Se já selecionou Disable no aviso de serviço offline, selecione novamente o modo de serviço nas configurações.
+Feche o Deskonnect e execute `npx deskonnect install`. Após entregar o aplicativo, a CLI pede elevação pelo UAC para a etapa do serviço. O Windows PowerShell copia o daemon, o core e suas DLLs do build validado para `%ProgramFiles%\Deskonnect CLI Service\app`, registra o serviço Deskonnect com início automático e confirma que está em execução. A TUI acompanha a operação. O instalador npm usa as ferramentas nativas do Windows e dispensa WiX e o SDK .NET.
 
-A geração do MSI usa WiX 5 ou posterior. Se ele estiver ausente e houver um SDK .NET compatível, a CLI instala o WiX 5.0.2 no temporário. Se a etapa final falhar ou você cancelar a elevação, a CLI indica o caminho do aplicativo já instalado. Para usar apenas o modo desktop, execute `npx deskonnect install --no-service`.
+Para usar apenas o aplicativo na sessão do usuário, execute `npx deskonnect install --no-service`. Para remover o serviço e sua cópia protegida dos binários, execute `npx deskonnect install --uninstall`. A CLI verifica a marca de propriedade e o caminho registrado antes de atualizar ou remover. Se o serviço pertencer a um MSI anterior, desinstale esse pacote em **Aplicativos instalados** antes de migrar. O aplicativo local e os SDKs são independentes da remoção do serviço.
 
-Execute `npx deskonnect install --uninstall` para remover somente o MSI dedicado, inclusive em outra pasta com a CLI instalada. O Windows Installer para e remove o serviço e os arquivos que ele gerencia. A interface, os SDKs e os Build Tools continuam disponíveis. Se o serviço existente pertence ao instalador completo do Deskonnect, gerencie-o pelo instalador original.
+Se a elevação for cancelada, o aplicativo já entregue continua disponível. Use `Get-Service Deskonnect` para verificar o estado. Se você selecionou Disable no aviso de serviço offline, reative o modo de serviço nas configurações da interface.
 
 ## Preparar a distribuição
 

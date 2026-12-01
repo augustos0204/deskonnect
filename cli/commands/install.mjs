@@ -11,7 +11,7 @@ export async function run(args) {
   if (flag && process.platform !== 'win32') throw new Error(flag + ' requer Windows.');
   const remove = flag === '--uninstall';
   const service = process.platform === 'win32' && flag !== '--no-service';
-  const task = remove ? {heading: 'Remoção do serviço', stages: ['Removendo o daemon'], done: ['MSI processado'],
+  const task = remove ? {heading: 'Remoção do serviço', stages: ['Removendo o daemon'], done: ['Serviço removido'],
     successTitle: 'Remoção do serviço', errorTitle: 'Erro de remoção'} :
     service ? {heading: 'Instalação com serviço', service: true} : {};
   const log = setupLogger(process.stderr, process.env, task);

@@ -513,25 +513,51 @@ export async function deliver(source, destination, name) {
   return target;
 }
 
-// Keep this MSI family independent from the full desktop MSI.
-const daemonUpgradeCode = '{693470B3-A9C3-43C9-B6B4-2274F0140D05}';
+async function serviceFiles(stage) {
+  const files = [];
+  async function collect(dir, prefix) {
+    for (const entry of await readdir(dir, {withFileTypes: true})) {
+      const name = prefix + entry.name;
+      const source = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await collect(source, name + '/');
+      } else if (entry.isFile() && (/\.dll$/i.test(name) || /^deskonnect-(daemon|core)\.exe$/i.test(name))) {
+        const sha256 = createHash('sha256').update(await readFile(source)).digest('hex');
+        files.push({name, source, sha256});
+      }
+    }
+  }
+  await collect(stage, '');
+  for (const name of ['deskonnect-daemon.exe', 'deskonnect-core.exe'])
+    if (!files.some(file => file.name === name)) throw new Error('Arquivo do serviço ausente: ' + name);
+  return files;
+}
 
-async function runServiceMsi(operation, target, env, log, launch) {
+async function manageWindowsService(mode, manifest, digest, env, log, launch) {
   const system = path.join(env.SystemRoot, 'System32');
   const powershell = path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const action = operation === '/i' ? 'Instalando o daemon' : 'Removendo o daemon';
-  log.output('Aguardando autorização do Windows para alterar o serviço…');
-  // Only elevate msiexec. Keep MSI paths (including spaces) out of PowerShell source.
+  const helper = await readFile(path.join(here, 'windows-service.ps1'), 'utf8');
+  const quote = value => "'" + value.replaceAll("'", "''") + "'";
+  // Freeze the operation, reviewed helper and manifest digest before requesting elevation.
   const script = `$ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$env:Path = [Environment]::SystemDirectory
+${helper}
+$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Deskonnect CLI Service'
+Invoke-DaemonChange ${[mode, manifest, digest].map(quote).join(' ')} $root`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const action = mode === 'install' ? 'Registrando e iniciando o serviço' : 'Removendo o serviço';
+  const wrapper = `$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $start = [System.Diagnostics.ProcessStartInfo]::new()
-$start.FileName = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'
-$start.Arguments = $env:DESKONNECT_MSI_ARGS
+$start.FileName = Join-Path $PSHOME 'powershell.exe'
+$start.WorkingDirectory = [Environment]::SystemDirectory
+$start.Arguments = '-NoProfile -NoLogo -NonInteractive -EncodedCommand ' + $env:DESKONNECT_SERVICE_COMMAND
 $start.UseShellExecute = $true
+$start.WindowStyle = 'Hidden'
 $start.Verb = 'runas'
-try {
-  $msi = [System.Diagnostics.Process]::Start($start)
-} catch {
+try { $process = [System.Diagnostics.Process]::Start($start) }
+catch {
   $reason = $_.Exception
   while ($null -ne $reason) {
     if ($reason -is [System.ComponentModel.Win32Exception] -and $reason.NativeErrorCode -eq 1223) { exit 1223 }
@@ -540,64 +566,43 @@ try {
   throw
 }
 [Console]::WriteLine('${action}…')
-$null = $msi.Handle
-$msi.WaitForExit()
-exit $msi.ExitCode`;
+$null = $process.Handle
+$process.WaitForExit()
+exit $process.ExitCode`;
+  log.output('Aguardando autorização do Windows para alterar o serviço…');
   try {
-    await launch(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
-      {...env, DESKONNECT_MSI_ARGS: operation + ' "' + target + '" /quiet /norestart'}, system, log);
+    await launch(powershell, ['-NoProfile', '-NonInteractive', '-Command', wrapper],
+      {...env, DESKONNECT_SERVICE_COMMAND: encoded}, system, log);
   } catch (error) {
-    if (error.exitCode === 1223) throw new Error('Autorização do Windows cancelada. O MSI do serviço não foi iniciado.');
-    if (error.exitCode === 3010) return 'Reinicie o Windows para concluir a operação do serviço.';
-    if (error.exitCode === 1602) throw new Error('Operação do serviço cancelada no Windows.');
+    const message = {
+      80: 'O diretório do serviço está bloqueado ou inacessível.',
+      81: 'Serviço ou diretório pertencente a outra instalação. Se for MSI, remova-o com o instalador original.',
+      82: 'O Windows não concluiu a remoção. Feche o aplicativo e repita a operação.',
+      83: 'Falha ao verificar ou copiar os arquivos do build para Program Files.',
+      84: 'Falha ao registrar ou iniciar o serviço. Consulte o log Sistema no Visualizador de Eventos.',
+      85: 'Falha ao restaurar o serviço anterior. Verifique o serviço Deskonnect e repita a instalação.',
+      1223: 'Autorização do Windows cancelada. O serviço não foi alterado.'
+    }[error.exitCode];
+    if (message) throw new Error(message, {cause: error});
     throw error;
   }
+  const remove = mode === 'remove';
+  log.output(remove ? 'Verificando a remoção do serviço…' : 'Verificando se o serviço está em execução…');
+  await launch(powershell, ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; " +
+    (remove ? "if (Get-Service | Where-Object Name -eq 'Deskonnect') { throw 'Serviço ainda registrado.' }" :
+      "(Get-Service -Name Deskonnect).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))")], env, system, log);
+  return remove ? 'Serviço Deskonnect removido ou já ausente.' : 'Serviço Deskonnect em execução.';
 }
 
-export async function uninstallWindowsService(env, log, launch = command, capture = run) {
-  const system = path.join(env.SystemRoot, 'System32');
-  const installed = capture(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; " +
-      "(New-Object -ComObject WindowsInstaller.Installer).RelatedProducts('" + daemonUpgradeCode + "') | ForEach-Object { [string]$_ }"],
-    env, system, true).trim();
-  if (!installed) return 'O MSI dedicado do daemon já está ausente.';
-  let reboot;
-  for (const product of installed.split(/\r?\n/)) {
-    if (!/^\{[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\}$/i.test(product))
-      throw new Error('Identificador de produto MSI inválido.');
-    const result = await runServiceMsi('/x', product, env, log, launch);
-    reboot ||= result;
-  }
-  if (reboot) return reboot;
-  log.output('Verificando a remoção do serviço Deskonnect…');
-  await launch(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-Command',
-      "$ErrorActionPreference = 'Stop'; if (Get-Service | Where-Object Name -eq 'Deskonnect') { throw 'O serviço Deskonnect ainda está registrado.' }"],
-    env, system, log);
-  return 'Serviço Deskonnect removido.';
+export function uninstallWindowsService(env, log, launch = command) {
+  return manageWindowsService('remove', '', '', env, log, launch);
 }
 
-export async function installWindowsService(stage, work, env, log, launch = command, probe = output) {
-  let wix = 'wix';
-  if (!atLeast(probe(wix, ['--version'], env), '5.0')) {
-    const tools = path.join(work, 'wix-tools');
-    if (!probe('dotnet', ['--list-sdks'], env)?.trim())
-      throw new Error('Instale WiX 5+ ou o SDK .NET para gerar o MSI do daemon.');
-    await launch('dotnet', ['tool', 'install', 'wix', '--version', '5.0.2', '--tool-path', tools], env, work, log);
-    wix = path.join(tools, 'wix.exe');
-  }
-  const msi = path.join(work, 'DeskonnectDaemon.msi');
-  await launch(wix, ['build', path.join(here, 'daemon.wxs'), '-arch', process.arch, '-d',
-    'DaemonUpgradeCode=' + daemonUpgradeCode, '-bindpath', 'payload=' + stage, '-bindpath', 'service=' + here, '-o', msi], env, work, log);
-  const reboot = await runServiceMsi('/i', msi, env, log, launch);
-  if (reboot) return reboot;
-  log.output('Verificando se o serviço Deskonnect está em execução…');
-  const system = path.join(env.SystemRoot, 'System32');
-  await launch(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-Command',
-      "$ErrorActionPreference = 'Stop'; (Get-Service -Name Deskonnect).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))"],
-    env, system, log);
-  return 'Serviço Deskonnect em execução.';
+export async function installWindowsService(stage, work, env, log, launch = command) {
+  const manifest = path.join(work, 'service-files.json');
+  const data = JSON.stringify(await serviceFiles(stage));
+  await writeFile(manifest, data, {flag: 'wx'});
+  return manageWindowsService('install', manifest, createHash('sha256').update(data).digest('hex'), env, log, launch);
 }
 
 export async function installDeskonnect(log, {service = process.platform === 'win32'} = {}) {
@@ -650,7 +655,7 @@ export async function installDeskonnect(log, {service = process.platform === 'wi
     const build = path.join(work, 'build');
     const stage = path.join(work, 'app');
     const config = ['--preset', 'desktop', '-B', build];
-    if (os === 'win32') config.push('-DOPENSSL_ROOT_DIR=' + env.OPENSSL_ROOT_DIR);
+    if (os === 'win32') config.push('-DBUILD_INSTALLER=OFF', '-DOPENSSL_ROOT_DIR=' + env.OPENSSL_ROOT_DIR);
     if (os === 'linux') {
       const include = path.join(here, 'probe', 'linux-x11.cmake');
       config.push('-DCMAKE_PROJECT_deskonnect_INCLUDE=' + include);
@@ -669,7 +674,7 @@ export async function installDeskonnect(log, {service = process.platform === 'wi
     const target = await deliver(prefix, destination, bundle ? 'Deskonnect.app' : 'Deskonnect');
     if (!service) return target;
     log.next();
-    log.output('Aplicativo instalado em ' + target + '. Preparando o MSI do daemon.');
+    log.output('Aplicativo instalado em ' + target + '. Preparando o registro do serviço.');
     try {
       const status = await installWindowsService(stage, work, env, log);
       return 'Aplicativo: ' + target + '\n' + status;
