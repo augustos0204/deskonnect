@@ -40,7 +40,10 @@ test('service-only uninstall skips the local installation', async t => {
   await cp(new URL('../commands', import.meta.url), path.join(root, 'commands'), {recursive: true});
   await mkdir(path.join(root, 'install'));
   await writeFile(path.join(root, 'install/install.mjs'), `
-    export function removeInstallation() { throw new Error('unexpected application removal'); }
+    export function removeInstallation(destination, removeService) {
+      if (destination !== process.cwd() || removeService) throw new Error('unexpected installation or service removal');
+      return 'local build removed';
+    }
     export function uninstallWindowsService() { return 'service removed'; }
   `);
   await cp(new URL('../install/setup-ui.mjs', import.meta.url), path.join(root, 'install/setup-ui.mjs'));
@@ -49,9 +52,12 @@ test('service-only uninstall skips the local installation', async t => {
     import {run as uninstall} from './commands/uninstall.mjs';
     Object.defineProperty(process, 'platform', {value: 'win32'});
     assert.equal(await uninstall(['--service']), 0);
+    assert.equal(await uninstall([]), 0);
+    assert.equal(await uninstall(['--no-service']), 0);
     await assert.rejects(uninstall(['--service', '--no-service']), /Uso/);
   `);
   const result = spawnSync(process.execPath, ['test.mjs'], {cwd: root, encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /service removed/);
+  assert.equal(result.stderr.match(/service removed/g)?.length, 1);
+  assert.equal(result.stderr.match(/local build removed/g)?.length, 2);
 });

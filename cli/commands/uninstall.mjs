@@ -2,7 +2,7 @@
 import {removeInstallation, uninstallWindowsService} from '../install/install.mjs';
 import {setupLogger} from '../install/setup-ui.mjs';
 
-export const description = 'Remove o aplicativo instalado nesta pasta e, no Windows, o serviço da CLI. Use --service para remover só o serviço ou --no-service para manter o serviço.';
+export const description = 'Remove o aplicativo instalado nesta pasta e encerra seus executáveis. No Windows, use --service para remover o serviço compartilhado.';
 
 export async function run(args) {
   const [flag] = args;
@@ -22,8 +22,7 @@ export async function run(args) {
     if (serviceOnly) {
       log.success(await removeService());
     } else {
-      const withService = process.platform === 'win32' && flag !== '--no-service';
-      log.success(await removeInstallation(process.cwd(), withService ? removeService : undefined));
+      log.success(await removeInstallation(process.cwd()));
     }
     return 0;
   } catch (error) {

@@ -35,7 +35,7 @@ Para remover a instalação independente dos Build Tools 2022, execute `npx desk
 
 ## Desinstalar
 
-Feche o aplicativo e execute `npx deskonnect uninstall` na pasta em que rodou `npx deskonnect install`. O comando verifica o recibo da CLI e remove a pasta de executáveis `Deskonnect` (ou `Deskonnect.app` no macOS). No Windows também solicita elevação para remover o serviço compartilhado da CLI e a regra de firewall. Use `npx deskonnect uninstall --no-service` para remover apenas a cópia local, inclusive quando outra instalação usa o mesmo serviço. As configurações pessoais, os SDKs e o pacote npm são preservados.
+Execute `npx deskonnect uninstall` na pasta em que rodou `npx deskonnect install`. O comando verifica o recibo da CLI e remove a pasta de executáveis `Deskonnect` (ou `Deskonnect.app` no macOS). Antes da remoção, a CLI verifica o caminho dos processos e encerra os executáveis desta instalação. Outras cópias podem continuar abertas. No Windows, o serviço em Program Files e sua regra de firewall são compartilhados. Para removê-los, execute explicitamente `npx deskonnect uninstall --service`. A opção `--no-service` continua disponível. As configurações pessoais, os SDKs e o pacote npm são preservados.
 
 ## Instalar o serviço do Windows
 

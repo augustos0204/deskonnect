@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import {stopLocalProcesses} from './stop-local.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { createHash, randomUUID } from 'node:crypto';
@@ -534,6 +535,7 @@ export async function removeInstallation(destination, beforeRemove) {
     if (registered !== JSON.stringify({name}))
       throw new Error('Destino sem registro válido do instalador: ' + target);
     if (beforeRemove) await beforeRemove();
+    await stopLocalProcesses(target);
     await rm(target, {recursive: true, force: true});
     await rm(receipt);
     return 'Aplicativo removido de ' + destination;
