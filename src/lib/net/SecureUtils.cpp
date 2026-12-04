@@ -16,9 +16,8 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
-#include <QFile>
+#include <QSaveFile>
 #include <algorithm>
-#include <filesystem>
 #include <stdexcept>
 
 namespace deskflow {
@@ -95,23 +94,27 @@ void generatePemSelfSignedCert(const QString &path, int keyLength)
   X509_set_issuer_name(cert, name);
   X509_NAME_free(name);
 
-  X509_sign(cert, privateKey, EVP_sha256());
-  const QFile file(path);
-  const std::filesystem::path fsPath = file.filesystemFileName();
+  if (X509_sign(cert, privateKey, EVP_sha256()) <= 0)
+    throw std::runtime_error("could not sign certificate");
 
-#if defined(Q_OS_WIN)
-  auto fp = _wfopen(fsPath.native().c_str(), L"w");
-#else
-  auto fp = std::fopen(fsPath.native().c_str(), "w");
-#endif
+  auto *pem = BIO_new(BIO_s_mem());
+  if (!pem) throw std::runtime_error("could not allocate certificate buffer");
+  auto freePem = finally([pem]() { BIO_free(pem); });
+  if (!PEM_write_bio_PrivateKey(pem, privateKey, nullptr, nullptr, 0, nullptr, nullptr) ||
+      !PEM_write_bio_X509(pem, cert))
+    throw std::runtime_error("could not encode certificate");
 
-  if (!fp) {
+  char *bytes = nullptr;
+  const long count = BIO_get_mem_data(pem, &bytes);
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly))
     throw std::runtime_error("could not open certificate output path");
-  }
-  auto fileClose = finally([fp]() { std::fclose(fp); });
-
-  PEM_write_PrivateKey(fp, privateKey, nullptr, nullptr, 0, nullptr, nullptr);
-  PEM_write_X509(fp, cert);
+#ifdef Q_OS_UNIX
+  if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+    throw std::runtime_error("could not protect private key");
+#endif
+  if (count <= 0 || file.write(bytes, count) != count || !file.commit())
+    throw std::runtime_error("could not save certificate");
 }
 
 QString formatSSLFingerprintColumns(const QByteArray &fingerprint)
