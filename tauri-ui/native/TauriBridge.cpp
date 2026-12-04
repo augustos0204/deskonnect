@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 #include "TauriBridge.h"
-#include "TrayStatus.h"
+#include "deskflow/ipc/LayoutChannel.h"
+#include <QUuid>
+#include <QSettings>
 
 #include "gui/MainWindow.h"
 #include "gui/widgets/LogDock.h"
 #include "net/NetworkAddress.h"
 #include "net/SocketException.h"
 
-#include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QHostAddress>
@@ -16,9 +17,6 @@
 #include <QJsonObject>
 #include <QMetaEnum>
 #include <QRadioButton>
-#include <QScreen>
-#include <QPainter>
-#include <QMenu>
 #include <QTimer>
 #include <cstdio>
 
@@ -117,29 +115,15 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
   auto &core = window.m_coreProcess;
   app.setQuitOnLastWindowClosed(false);
   window.m_trayIconManagedByBridge = true;
-  auto *tray = window.m_trayIcon;
-  QObject::disconnect(tray, &QSystemTrayIcon::activated, &window, &MainWindow::trayIconActivated);
-  auto showPanel = [tray] {
-    auto anchor = tray->geometry();
-    if (anchor.isEmpty())
-      anchor = QRect(QCursor::pos(), QSize(1, 1));
-    const auto *screen = QGuiApplication::screenAt(anchor.center());
-    if (screen) {
-      const auto area = screen->availableGeometry();
-      sendEvent("anchor", QJsonObject{{"x", anchor.center().x()}, {"top", anchor.top()}, {"bottom", anchor.bottom()},
-                                      {"left", area.left()}, {"right", area.right()},
-                                      {"minY", area.top()}, {"maxY", area.bottom()}});
-    }
-    sendEvent("window", "show");
-  };
+  window.m_trayIcon->hide();
 #ifdef Q_OS_WIN
-  // Opening Deskonnect again activates the existing tray panel.
+  // Opening Deskonnect again activates the existing desktop window.
   auto *server = window.m_guiDupeChecker;
   QObject::disconnect(server, &QLocalServer::newConnection, &window, &MainWindow::showAndActivate);
-  QObject::connect(server, &QLocalServer::newConnection, &window, [server, showPanel] {
+  QObject::connect(server, &QLocalServer::newConnection, &window, [server] {
     while (auto *connection = server->nextPendingConnection())
       connection->deleteLater();
-    showPanel();
+    sendEvent("window", "show");
   });
 #endif
   bool quitting = false;
@@ -151,126 +135,103 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
     sendEvent("window", "quit");
     app.exit(0);
   };
-  auto *menu = new QMenu(&window);
-  menu->addAction(QStringLiteral("Abrir Deskonnect"), &app, showPanel);
-  menu->addAction(QStringLiteral("Sair do Deskonnect"), &app, quitDesktop);
-#ifdef Q_OS_MACOS
-  tray->setContextMenu(nullptr); // A status item with a menu consumes the primary click on macOS.
-#else
-  tray->setContextMenu(menu);
-#endif
-  QObject::connect(tray, &QSystemTrayIcon::activated, &app, [=](QSystemTrayIcon::ActivationReason reason) {
-#ifdef Q_OS_MACOS
-    if (reason == QSystemTrayIcon::Context)
-      menu->popup(QCursor::pos());
-#endif
-    if (reason == QSystemTrayIcon::Trigger)
-      showPanel();
-  });
-  using deskflow::core::ConnectionState;
   QStringList connectedClients;
-  bool failed = false;
-  bool retrying = false;
-  int frame = 0;
-  QTimer animation;
-  animation.setInterval(120);
-  auto updateIcon = [&] {
-    using deskonnect::TrayStatus;
-    const auto status = deskonnect::trayStatus(core.processState(), core.connectionState(), !connectedClients.isEmpty(),
-                                             failed, retrying);
-    const bool pending = status == TrayStatus::Connecting;
-    if (pending && !animation.isActive())
-      animation.start();
-    else if (!pending)
-      animation.stop();
-    QPixmap image(48, 48);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-#ifdef Q_OS_MACOS
-    QColor ink(Qt::black);
-#else
-    QColor ink("#65dbc9");
-#endif
-    painter.setPen(QPen(ink, 3));
-    painter.drawRoundedRect(QRectF(3, 5, 35, 25), 4, 4);
-    painter.drawLine(9, 36, 19, 36);
-    painter.setPen(QPen(ink, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    QString label;
-    if (pending) {
-      painter.drawArc(QRectF(27, 29, 16, 16), -frame * 30 * 16, 235 * 16);
-      label = QStringLiteral("Conectando");
-    } else if (status == TrayStatus::Connected) {
-      painter.drawLine(25, 36, 31, 42);
-      painter.drawLine(31, 42, 44, 29);
-      label = QStringLiteral("Conectado");
-    } else if (status == TrayStatus::Error) {
-      painter.drawLine(29, 32, 41, 44);
-      painter.drawLine(41, 32, 29, 44);
-      label = QStringLiteral("Erro de conexão");
-    } else if (status == TrayStatus::Waiting) {
-      painter.drawEllipse(QRectF(29, 32, 12, 12));
-      label = QStringLiteral("Aguardando clientes");
-    } else {
-      painter.drawLine(27, 38, 43, 38);
-      label = QStringLiteral("Desconectado");
-    }
-    painter.end();
-    QIcon icon(image);
-#ifdef Q_OS_MACOS
-    icon.setIsMask(true);
-#endif
-    tray->setIcon(icon);
-    tray->setToolTip(QStringLiteral("Deskonnect · ") + label);
-  };
-  QObject::connect(&animation, &QTimer::timeout, &app, [&] {
-    frame = (frame + 1) % 12;
-    updateIcon();
-  });
-  bool trayAvailable = QSystemTrayIcon::isSystemTrayAvailable();
+  QJsonObject remoteMap, pendingMove, receipts;
+  QTimer approvalDeadline;
+  approvalDeadline.setSingleShot(true);
+  QString revision, lastPublished;
+  QJsonArray previousScreens;
+  bool previousExternal = false;
   auto publish = [&] {
     const auto process = QMetaEnum::fromType<ProcessState>().valueToKey(static_cast<int>(core.processState()));
     const auto connection = QMetaEnum::fromType<deskflow::core::ConnectionState>().valueToKey(
         static_cast<int>(core.connectionState())
     );
-    updateIcon();
+    QJsonArray screens;
+    const auto localName = Settings::value(Settings::Core::ComputerName).toString();
+    const ServerConfig &config = window.serverConfig();
+    if (core.mode() == Settings::CoreMode::Server && !config.useExternalConfig() && config.columns() > 0) {
+      const auto &computers = config.computers();
+      for (qsizetype i = 0; i < computers.size(); ++i) {
+        const auto &computer = computers.at(i);
+        if (!computer.isNull())
+          screens.append(QJsonObject{{"name", computer.name()}, {"column", int(i % config.columns())},
+                                     {"row", int(i / config.columns())}, {"local", computer.name() == localName}});
+      }
+    }
+    const bool server = core.mode() == Settings::CoreMode::Server;
+    if (revision.isEmpty() || previousScreens != screens || previousExternal != config.useExternalConfig()) {
+      revision = QUuid::createUuid().toString(QUuid::WithoutBraces);
+      previousScreens = screens;
+      previousExternal = config.useExternalConfig();
+    }
+    QJsonObject map{{"revision", revision}, {"screens", screens}, {"external", config.useExternalConfig()},
+                    {"clients", QJsonArray::fromStringList(connectedClients)}, {"receipts", receipts}};
+    if (server && core.isStarted()) {
+      const auto wire = deskonnect::layout::encode(map);
+      if (wire != lastPublished && core.sendLayout("layoutPublish", wire)) lastPublished = wire;
+    }
     sendEvent("state", QJsonObject{
         {"process", QString::fromLatin1(process)}, {"connection", QString::fromLatin1(connection)},
         {"mode", core.mode() == Settings::CoreMode::Server ? "server" : "client"},
-        {"name", Settings::value(Settings::Core::ComputerName).toString()},
+        {"name", localName}, {"remoteMap", remoteMap}, {"revision", revision}, {"pendingMove", pendingMove},
+        {"screens", screens}, {"externalConfig", config.useExternalConfig()},
         {"clients", core.isStarted() ? QJsonArray::fromStringList(connectedClients) : QJsonArray{}},
         {"host", Settings::value(Settings::Client::RemoteHost).toString()},
         {"port", Settings::value(Settings::Core::Port).toInt()},
-        {"tls", Settings::value(Settings::Security::TlsEnabled).toBool()},
-        {"closeToTray", trayAvailable}
+        {"tls", Settings::value(Settings::Security::TlsEnabled).toBool()}
     });
   };
   QObject::connect(&core, &CoreProcess::processStateChanged, &app, [&](ProcessState state) {
-    if (state == ProcessState::Starting || state == ProcessState::Stopping)
-      failed = false;
     if (state == ProcessState::Stopped) {
       connectedClients.clear();
-      retrying = false;
+      pendingMove = {};
+      remoteMap = {};
+      lastPublished.clear();
+      revision.clear();
     }
     publish();
   });
   QObject::connect(&core, &CoreProcess::connectedClientsChanged, &app, [&](const QStringList &clients) {
     connectedClients = clients;
+    if (!clients.contains(pendingMove.value("peer").toString())) pendingMove = {};
     publish();
   });
-  QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, [&](ConnectionState state) {
-    retrying = false;
-    if (state == ConnectionState::Connected || state == ConnectionState::Listening)
-      failed = false;
+  QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, [&](auto state) {
+    if (state != deskflow::core::ConnectionState::Connected) remoteMap = {};
     publish();
   });
-  QObject::connect(&core, &CoreProcess::retryIn, &app, [&](int) { retrying = true; updateIcon(); });
-  QObject::connect(&core, &CoreProcess::connectionRefused, &app, [&] { failed = true; retrying = false; updateIcon(); });
+  QObject::connect(&core, &CoreProcess::layoutChannelReady, &app, [&] { lastPublished.clear(); publish(); });
+  auto receipt = [&](const QJsonObject &move, const QString &message, bool accepted) {
+    receipts.insert(move.value("peer").toString(), QJsonObject{
+        {"id", move.value("id")}, {"message", message}, {"accepted", accepted}});
+  };
+  QObject::connect(&approvalDeadline, &QTimer::timeout, &app, [&] {
+    if (!pendingMove.isEmpty()) {
+      receipt(pendingMove, QObject::tr("Pedido expirado. Tente novamente."), false);
+      pendingMove = {};
+      publish();
+    }
+  });
+  QObject::connect(&core, &CoreProcess::layoutMessage, &app, [&](const QString &command, const QString &wire) {
+    auto data = deskonnect::layout::decode(wire);
+    if (command == "remoteLayout" && core.mode() == Settings::CoreMode::Client &&
+        core.connectionState() == deskflow::core::ConnectionState::Connected) {
+      remoteMap = data;
+    } else if (command == "requestedLayout" && core.mode() == Settings::CoreMode::Server &&
+               connectedClients.contains(data.value("peer").toString())) {
+      if (QUuid(data.value("id").toString()).isNull()) return;
+      if (!pendingMove.isEmpty() || data.value("revision").toString() != revision || QApplication::activeModalWidget())
+        receipt(data, QObject::tr("Mesa ocupada ou alterada. Tente novamente."), false);
+      else {
+        pendingMove = data;
+        approvalDeadline.start(45000);
+      }
+    }
+    publish();
+  });
   QObject::connect(&core, &CoreProcess::logLine, &app, [](const QString &line) { sendEvent("log", line); });
   QObject::connect(&core, &CoreProcess::error, &app, [&](CoreProcess::Error error) {
-    failed = true;
-    retrying = false;
-    updateIcon();
     sendEvent("error", error == CoreProcess::Error::UnexpectedExit ? QObject::tr("The core exited unexpectedly. Check the activity log.")
                                                                  : QObject::tr("The core could not start. Check the activity log and the selected settings."));
   });
@@ -278,8 +239,6 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
   auto startSession = [&] {
 #ifdef Q_OS_MACOS
     if (!checkMacAssistiveDevices()) {
-      failed = true;
-      updateIcon();
       sendEvent("error", QObject::tr("Allow Deskonnect in macOS Accessibility settings to start a session."));
       return;
     }
@@ -288,7 +247,50 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
   };
   auto dispatch = [&](const QJsonObject &request) {
     const auto action = request.value("action").toString();
-    if (action == "start") {
+    if (action == "moveScreen" || action == "decideMove") {
+      auto move = request;
+      if (action == "decideMove") {
+        if (pendingMove.isEmpty() || request.value("id") != pendingMove.value("id")) return;
+        move = std::exchange(pendingMove, {});
+        if (!request.value("accept").toBool()) {
+          receipt(move, QObject::tr("O servidor recusou a mudança."), false);
+          publish();
+          return;
+        }
+      }
+      if (core.mode() == Settings::CoreMode::Client) {
+        if (action != "moveScreen" || !remoteMap.value("editable").toBool() ||
+            remoteMap.value("revision") != move.value("revision") ||
+            !core.sendLayout("layoutMove", deskonnect::layout::encode(move)))
+          sendEvent("error", QObject::tr("Edição remota indisponível. Confira a conexão."));
+        return;
+      }
+      QString error;
+      auto &config = window.serverConfig();
+      if (core.mode() != Settings::CoreMode::Server || move.value("revision").toString() != revision || !Settings::isWritable() ||
+          (action == "decideMove" && !connectedClients.contains(move.value("peer").toString())))
+        error = QObject::tr("A mesa mudou ou está indisponível. Tente novamente.");
+      else {
+        const auto original = config;
+        error = config.moveComputer(move.value("source").toString(), move.value("anchor").toString(), move.value("side").toString());
+        if (error.isEmpty()) {
+          Settings::save();
+          QSettings stored(Settings::settingsFile(), QSettings::IniFormat);
+          stored.sync();
+          if (stored.status() != QSettings::NoError || !config.save(Settings::serverConfigFile())) {
+            config = original;
+            Settings::save();
+            error = QObject::tr("Não foi possível salvar a disposição no servidor.");
+          }
+        }
+      }
+      if (action == "decideMove") receipt(move, error.isEmpty() ? QObject::tr("Disposição confirmada pelo servidor.") : error, error.isEmpty());
+      if (!error.isEmpty()) sendEvent("error", error);
+      else {
+        if (action == "moveScreen") sendEvent("moveResult", QObject::tr("Disposição salva no servidor."));
+        if (core.isStarted()) window.resetCore();
+      }
+    } else if (action == "start") {
       if (core.processState() != ProcessState::Stopped) {
         sendEvent("error", QObject::tr("Stop the current session first."));
         return;
@@ -396,23 +398,12 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
       }
     }
   });
-  QTimer trayMonitor;
-  QObject::connect(&trayMonitor, &QTimer::timeout, &app, [&] {
-    const bool available = QSystemTrayIcon::isSystemTrayAvailable();
-    if (available != trayAvailable) {
-      trayAvailable = available;
-      publish();
-    }
-  });
-  trayMonitor.start(2000);
   timer.start(75);
   publish();
   if (Settings::value(Settings::Gui::AutoStartCore).toBool())
     QTimer::singleShot(0, &window, startSession);
   const int status = app.exec();
   timer.stop();
-  trayMonitor.stop();
-  animation.stop();
   QObject::disconnect(&core, nullptr, &app, nullptr);
   if (!quitting) {
     core.cleanup();

@@ -15,7 +15,7 @@ O fonte acompanha o pacote. A instalação seleciona um manifesto por sistema e 
 
 O SDK Qt 6.7+ (Core, Widgets, Network, LinguistTools), OpenSSL 3 de desenvolvimento e um compilador C++20 devem estar disponíveis para a arquitetura local. Para SDKs fora dos caminhos padrão, exporte CMAKE_PREFIX_PATH e OPENSSL_ROOT_DIR. No macOS são necessários o SDK/Clang das Command Line Tools e macdeployqt. No Windows, execute o comando em um PowerShell comum. O instalador aproveita um ambiente MSVC ativo ou localiza o Visual Studio/Build Tools com vswhere e carrega VsDevCmd para a arquitetura do Node. Se necessário, abra o [Visual Studio Installer](https://visualstudio.microsoft.com/visual-cpp-build-tools/), selecione “Desenvolvimento para desktop com C++”, as ferramentas MSVC para sua arquitetura e o Windows SDK em “Componentes individuais”. O [Windows SDK](https://developer.microsoft.com/en-us/windows/downloads/windows-sdk/) também tem instalador próprio. O build ainda requer windeployqt e tar do Windows. No Linux com glibc são necessários Qt DBus, GTK 3, WebKitGTK 4.1, X11, libei, libportal, xkbcommon e os respectivos pacotes de desenvolvimento. O instalador informa os requisitos ausentes. A configuração do projeto verifica o SDK e as bibliotecas antes de compilar.
 
-No Windows, abra `Deskonnect\deskonnect.exe` após a instalação. O ícone na área de notificação abre o painel Tauri. Também é possível iniciar a bandeja diretamente com `Deskonnect\deskonnect-desktop.exe`.
+No Windows, abra `Deskonnect\deskonnect.exe` após a instalação. A janela Tauri abre em **Minha mesa**. Também é possível iniciar a interface diretamente com `Deskonnect\deskonnect-desktop.exe`.
 
 ## Preparar o Windows
 

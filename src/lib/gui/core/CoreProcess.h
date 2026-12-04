@@ -48,6 +48,7 @@ public:
   void applyLogLevel();
   void clearSettings();
   void retryDaemon();
+  bool sendLayout(const QString &command, const QString &payload);
 
   // getters
   Settings::CoreMode mode() const
@@ -93,6 +94,8 @@ Q_SIGNALS:
   void unrecognisedClient(const QString &clientName);
   void connectionRefused(deskflow::core::ConnectionRefusal reason);
   void retryIn(int seconds);
+  void layoutMessage(const QString &command, const QString &payload);
+  void layoutChannelReady();
   void peerFingerprint(const QString &fingerprint);
   void missingKeyboardLayouts(const QString &layouts);
 

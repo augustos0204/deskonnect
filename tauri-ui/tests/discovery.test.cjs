@@ -107,3 +107,72 @@ test("identifica marcas declaradas e reconhece peers sem marca", async t => {
   assert.deepEqual([...doc.querySelectorAll(".server-entry small:last-child")].map(el => el.textContent.split(" · ")[0]),
                    ["Deskflow","Deskonnect","Servidor compatível","Servidor compatível"]);
 });
+
+test("Minha mesa abre com o computador local e respeita posições e estados do servidor", async t => {
+  const {page, doc, callbacks, profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const map = doc.getElementById("screens");
+  const update = state => callbacks["desktop-update"]({payload:{type:"state",value:{...profile, ...state}}});
+  assert.equal(doc.querySelector('[aria-current="page"]').textContent, "Minha mesa");
+  assert.equal(doc.getElementById("discoveryPanel").open, false);
+  assert.equal(map.querySelector("strong").textContent, profile.name);
+  const screens = [{name:profile.name, local:true, row:2, column:2}, {name:"Atlas", local:false, row:1, column:2}];
+  update({mode:"server", process:"Started", clients:["Atlas"], screens});
+  assert.equal(map.lastElementChild.style.gridRow, "1");
+  assert.equal(map.firstElementChild.style.gridRow, "2");
+  assert.equal(map.lastElementChild.querySelector("small").textContent, "Conectado");
+  update({mode:"server", process:"Started", clients:[], screens});
+  assert.equal(map.lastElementChild.querySelector("small").textContent, "Desconectado");
+  update({mode:"server", externalConfig:true, screens});
+  assert.equal(map.childElementCount, 1);
+  assert.match(doc.getElementById("mapNote").textContent, /externo/);
+  update({process:"Started", connection:"Connected", host:"host.local", screens});
+  assert.equal(map.childElementCount, 1);
+  assert.match(doc.getElementById("mapNote").textContent, /host\.local/);
+});
+
+test("cliente move por borda, aguarda o servidor e usa o nome canônico recebido", async t => {
+  const {page, doc, callbacks, calls, profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const map = {revision:"r1", peer:"Cliente", editable:true, clients:["Cliente"], screens:[
+    {name:"Servidor", local:true, row:0, column:0}, {name:"Cliente", local:false, row:0, column:1}
+  ]};
+  const update = remoteMap => callbacks["desktop-update"]({payload:{type:"state", value:{
+    ...profile, process:"Started", connection:"Connected", mode:"client", remoteMap}}});
+  update(map);
+  const [server, client] = doc.querySelectorAll(".screen");
+  assert.equal(client.dataset.local, "true");
+  assert.equal(server.querySelector("small").textContent, "Servidor");
+  server.getBoundingClientRect = () => ({width:100,height:80,left:0,top:0});
+  const transfer = {setData() {}};
+  const fire = (element, type) => element.dispatchEvent(Object.assign(new page.window.Event(type, {cancelable:true}), {
+    dataTransfer:transfer, clientX:50, clientY:79
+  }));
+  fire(client,"dragstart");
+  fire(server,"dragover");
+  assert.equal(server.dataset.edge,"down");
+  fire(server,"drop");
+  const move = calls.at(-1).args.request;
+  assert.equal(move.action,"moveScreen");
+  assert.equal(move.source,"Cliente");
+  assert.equal(move.anchor,"Servidor");
+  assert.equal(move.revision,"r1");
+  assert.equal(move.side,"down");
+  assert.equal(client.style.gridRow, "1");
+  assert.match(doc.getElementById("moveStatus").textContent, /Aguardando/);
+  update({...map, receipt:{id:move.id, accepted:false, message:"Recusado"}});
+  assert.equal(doc.getElementById("moveStatus").textContent,"Recusado");
+  update({...map, revision:"r2", editable:false, screens:[map.screens[0], {...map.screens[1], row:1,column:0}]});
+  assert.equal(doc.querySelectorAll(".screen")[1].style.gridRow,"2");
+  assert.equal(doc.querySelector(".screen").draggable,false);
+});
+
+test("o servidor exibe autor e movimento antes de autorizar ou recusar", async t => {
+  const {page, doc, callbacks, calls, profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  callbacks["desktop-update"]({payload:{type:"state",value:{...profile, mode:"server", process:"Started",
+    pendingMove:{id:"a", peer:"Atlas",source:"Atlas", anchor:"Mac",side:"left"}}}});
+  assert.match(doc.getElementById("moveQuestion").textContent,/Atlas quer mover Atlas à esquerda de Mac/);
+  doc.getElementById("denyMove").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)),{action:"decideMove",id:"a",accept:false});
+});

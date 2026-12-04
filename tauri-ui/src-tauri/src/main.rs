@@ -19,7 +19,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[derive(Default)]
 struct Controller {
     child: Mutex<Option<Child>>,
-    close_to_tray: AtomicBool,
     quitting: AtomicBool,
 }
 
@@ -64,6 +63,8 @@ enum DesktopAction {
     Restart,
     Settings,
     Topology,
+    MoveScreen { id: String, revision: String, source: String, anchor: String, side: String },
+    DecideMove { id: String, accept: bool },
     ClientOptions,
     Fingerprint,
     Advanced,
@@ -102,37 +103,6 @@ fn ensure_controller(app: &AppHandle, child: &mut Option<Child>) -> Result<(), S
     thread::spawn(move || {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             if let Ok(event) = serde_json::from_str::<NativeEvent>(&line) {
-                if event.kind == "state" {
-                    let enabled = event.value["closeToTray"].as_bool().unwrap_or(false);
-                    if !enabled {
-                        if let Some(window) = handle.get_webview_window("main") {
-                            let _ = window.show();
-                        }
-                    }
-                    handle
-                        .state::<Controller>()
-                        .close_to_tray
-                        .store(enabled, Ordering::Relaxed);
-                }
-                if event.kind == "anchor" {
-                    if let Some(window) = handle.get_webview_window("main") {
-                        if let (Ok(size), Ok(scale)) = (window.outer_size(), window.scale_factor())
-                        {
-                            let size = size.to_logical::<f64>(scale);
-                            let n = |key: &str| event.value[key].as_f64().unwrap_or_default();
-                            let x = (n("x") - size.width / 2.0)
-                                .clamp(n("left"), (n("right") - size.width).max(n("left")));
-                            let y = if n("bottom") < (n("minY") + n("maxY")) / 2.0 {
-                                n("bottom") + 4.0
-                            } else {
-                                n("top") - size.height - 4.0
-                            };
-                            let y = y.clamp(n("minY"), (n("maxY") - size.height).max(n("minY")));
-                            let _ = window.set_position(tauri::LogicalPosition::new(x, y));
-                        }
-                    }
-                    continue;
-                }
                 if event.kind == "window" {
                     if let Some(window) = handle.get_webview_window("main") {
                         match event.value.as_str() {
@@ -163,10 +133,6 @@ fn ensure_controller(app: &AppHandle, child: &mut Option<Child>) -> Result<(), S
             handle.exit(0);
             return;
         }
-        handle
-            .state::<Controller>()
-            .close_to_tray
-            .store(false, Ordering::Relaxed);
         if let Some(window) = handle.get_webview_window("main") {
             let _ = window.show();
         }
@@ -299,25 +265,6 @@ fn request_quit(app: &AppHandle) -> bool {
 fn main() {
     tauri::Builder::default()
         .manage(Controller::default())
-        .setup(|app| {
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            // Keep startup failures reachable even when the webview or controller could not initialize.
-            let handle = app.handle().clone();
-            thread::spawn(move || {
-                thread::sleep(std::time::Duration::from_secs(6));
-                if !handle
-                    .state::<Controller>()
-                    .close_to_tray
-                    .load(Ordering::Relaxed)
-                {
-                    if let Some(panel) = handle.get_webview_window("main") {
-                        let _ = panel.show();
-                    }
-                }
-            });
-            Ok(())
-        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if request_quit(window.app_handle()) {

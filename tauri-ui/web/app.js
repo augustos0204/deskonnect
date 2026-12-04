@@ -43,6 +43,102 @@ function controls() {
   for (const button of document.querySelectorAll("[data-action]")) button.disabled = !ready;
   for (const button of $("servers").querySelectorAll("button")) button.disabled = active || submitting;
 }
+const sides = {left:"à esquerda de", right:"à direita de", up:"acima de", down:"abaixo de"};
+let drag, waitingId, waitTimer;
+function finishMove(message) {
+  clearTimeout(waitTimer);
+  waitingId = null;
+  $("moveStatus").textContent = message;
+}
+function dropSide(event, screen) {
+  const box = screen.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width - 0.5;
+  const y = (event.clientY - box.top) / box.height - 0.5;
+  return Math.abs(x) > Math.abs(y) ? (x < 0 ? "left" : "right") : (y < 0 ? "up" : "down");
+}
+function enableMove(screen, piece, revision, remote) {
+  screen.draggable = true;
+  screen.addEventListener("dragstart", event => {
+    drag = {source:piece.name, revision};
+    event.dataTransfer.setData("text/plain", piece.name);
+    event.dataTransfer.effectAllowed = "move";
+  });
+  screen.addEventListener("dragend", () => {
+    drag = null;
+    for (const el of $("screens").children) delete el.dataset.edge;
+  });
+  screen.addEventListener("dragover", event => {
+    if (!drag || drag.source === piece.name || drag.revision !== revision || waitingId) return;
+    event.preventDefault();
+    screen.dataset.edge = dropSide(event, screen);
+  });
+  screen.addEventListener("dragleave", () => { delete screen.dataset.edge; });
+  screen.addEventListener("drop", async event => {
+    event.preventDefault();
+    delete screen.dataset.edge;
+    if (!drag || drag.source === piece.name || drag.revision !== revision || waitingId) return;
+    const request = {action:"moveScreen", id:crypto.randomUUID(), ...drag, anchor:piece.name, side:dropSide(event, screen)};
+    drag = null;
+    waitingId = request.id;
+    $("moveStatus").textContent = remote ? "Aguardando autorização do servidor…" : "Aplicando disposição…";
+    waitTimer = setTimeout(() => finishMove("Confirmação não recebida. Confira a mesa antes de repetir."), 65000);
+    try { await invoke("control", {request}); } catch (error) { finishMove(String(error)); }
+  });
+}
+for (const [id, accept] of [["acceptMove",true], ["denyMove",false]]) {
+  $(id).addEventListener("click", () => {
+    if (lastProfile?.pendingMove?.id) send({action:"decideMove", id:lastProfile.pendingMove.id, accept});
+  });
+}
+function drawDesk(s) {
+  const server = s.mode === "server" && mode() === "server";
+  const remote = !server && s.mode === "client" && s.connection === "Connected" &&
+    s.remoteMap?.revision && Array.isArray(s.remoteMap.screens) ? s.remoteMap : null;
+  const pieces = remote ? remote.screens.filter(p => p && typeof p.name === "string" &&
+    Number.isInteger(p.row) && Number.isInteger(p.column) && p.row >= 0 && p.column >= 0 && p.row < 1024 && p.column < 1024)
+    .map(p => ({...p, primary:p.local, local:p.name === remote.peer})) :
+    server && !s.externalConfig ? [...(s.screens || [])] : [];
+  if (waitingId && remote?.receipt?.id === waitingId) finishMove(remote.receipt.message);
+  const pending = server && s.pendingMove?.id ? s.pendingMove : null;
+  $("approval").hidden = !pending;
+  if (pending) $("moveQuestion").textContent = pending.peer + " quer mover " + pending.source + " " +
+    sides[pending.side] + " " + pending.anchor + ". Aplicar reinicia a sessão.";
+  const editable = server ? !s.externalConfig && s.revision : remote?.editable;
+  if (!pieces.some(piece => piece.local)) {
+    const column = pieces.reduce((right, piece) => Math.max(right, piece.column + 1), 0);
+    pieces.push({name:s.name, local:true, column, row:0});
+  }
+  const left = Math.min(...pieces.map(piece => piece.column));
+  const top = Math.min(...pieces.map(piece => piece.row));
+  const clients = remote ? (Array.isArray(remote.clients) ? remote.clients : []) : s.clients || [];
+  const map = $("screens");
+  map.replaceChildren();
+  for (const piece of pieces) {
+    const screen = document.createElement("div");
+    screen.className = "screen";
+    screen.dataset.local = String(piece.local);
+    screen.style.gridColumn = String(piece.column - left + 1);
+    screen.style.gridRow = String(piece.row - top + 1);
+    const name = document.createElement("strong");
+    name.textContent = piece.name;
+    const state = document.createElement("small");
+    state.textContent = piece.local ? "Este computador" : clients.includes(piece.name) ? "Conectado" : "Desconectado";
+    if (piece.primary) state.textContent = "Servidor";
+    if (editable && pieces.length > 1) enableMove(screen, piece, remote?.revision || s.revision, !!remote);
+    screen.append(name, state);
+    map.append(screen);
+  }
+  const note = $("mapNote");
+  const unplaced = clients.filter(name => !pieces.some(piece => piece.name === name));
+  note.textContent = server && s.externalConfig ? "Disposição definida por arquivo externo." : "";
+  if (server && unplaced.length) note.textContent += " Clientes conectados: " + unplaced.join(", ");
+  if (editable && pieces.length > 1) note.textContent = "Arraste um computador até a borda de outro. Aplicar reinicia a sessão.";
+  if (remote && !editable) note.textContent = remote.external ? "Disposição definida por arquivo externo." :
+    "Mesa em leitura. Para solicitar mudanças, o servidor precisa autenticar os certificados dos clientes.";
+  if (!remote && !server && s.mode === "client" && active && s.connection === "Connected")
+    note.textContent = "Conectado a " + s.host + ". A disposição é definida no servidor.";
+  note.hidden = !note.textContent;
+}
 function applyState(s) {
   ready = true;
   active = s.process !== "Stopped";
@@ -53,7 +149,7 @@ function applyState(s) {
   }
   if (!lastProfile || active || lastProfile.port !== s.port) $("port").value = s.port;
   lastProfile = s;
-  $("clients").textContent = active && s.clients?.length ? "Clientes conectados: " + s.clients.join(", ") : "";
+  drawDesk(s);
   $("device").textContent = s.name;
   $("tls").textContent = s.tls ? "TLS habilitado" : "TLS desabilitado";
   $("status").textContent = s.process === "Stopped" && s.mode === "client"
@@ -147,7 +243,7 @@ form.addEventListener("submit", async event => {
   submitting = false;
   controls();
 });
-for (const radio of form.elements.mode) radio.addEventListener("change", controls);
+for (const radio of form.elements.mode) radio.addEventListener("change", () => { controls(); if (lastProfile) drawDesk(lastProfile); });
 for (const button of document.querySelectorAll("[data-action]")) {
   button.addEventListener("click", () => { errors(""); send({action:button.dataset.action}); });
 }
@@ -170,11 +266,17 @@ async function initialize() {
     await listen("desktop-update", ({payload}) => {
       if (payload.type === "state") applyState(payload.value);
       if (payload.type === "log") appendLog(payload.value);
-      if (payload.type === "error") errors(payload.value);
+      if (payload.type === "moveResult") finishMove(payload.value);
+      if (payload.type === "error") {
+        if (waitingId) finishMove("");
+        errors(payload.value);
+      }
     });
     await listen("desktop-closed", () => {
       ready = false;
       active = false;
+      $("screens").replaceChildren();
+      $("mapNote").hidden = true;
       controls();
       $("status").textContent = "Controles desconectados";
       errors("Os controles do Deskonnect foram encerrados. Feche outra interface aberta e reabra esta janela.");

@@ -13,6 +13,10 @@
 
 #include <QAbstractButton>
 #include <QPushButton>
+#include <QPoint>
+#include <QSet>
+#include <QSaveFile>
+#include <algorithm>
 
 using enum ComputerConfig::SwitchCorner;
 using enum ComputerConfig::Fix;
@@ -39,14 +43,12 @@ ServerConfig::ServerConfig(int columns, int rows) : m_computers(columns), m_colu
 
 bool ServerConfig::save(const QString &fileName) const
 {
-  QFile file(fileName);
+  QSaveFile file(fileName);
   if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
     return false;
 
   save(file);
-  file.close();
-
-  return true;
+  return file.commit();
 }
 
 bool ServerConfig::operator==(const ServerConfig &sc) const
@@ -55,7 +57,7 @@ bool ServerConfig::operator==(const ServerConfig &sc) const
          m_Hotkeys == sc.m_Hotkeys;       //
 }
 
-void ServerConfig::save(QFile &file) const
+void ServerConfig::save(QIODevice &file) const
 {
   QTextStream outStream(&file);
   outStream << *this;
@@ -260,6 +262,53 @@ void ServerConfig::addClient(const QString &clientName)
   }
 
   m_computers.addComputerByPriority(Computer(clientName));
+}
+
+QString ServerConfig::moveComputer(const QString &source, const QString &anchor, const QString &side)
+{
+  if (useExternalConfig() || m_columns <= 0 || m_rows <= 0)
+    return QObject::tr("Esta disposição não pode ser editada.");
+  int from, to;
+  if (source.isEmpty() || anchor.isEmpty() || source == anchor ||
+      !findComputerName(source, from) || !findComputerName(anchor, to))
+    return QObject::tr("Selecione dois computadores diferentes.");
+  const auto direction = std::find_if(std::begin(neighbourDirs), std::end(neighbourDirs),
+                                      [&](const auto &d) { return side == d.name; });
+  if (direction == std::end(neighbourDirs)) return QObject::tr("Borda inválida.");
+
+  const QPoint dest(to % m_columns + direction->x, to / m_columns + direction->y);
+  QHash<QPoint, int> cells;
+  for (int i = 0; i < m_computers.size(); ++i) {
+    if (i != from && !m_computers[i].isNull()) cells.insert({i % m_columns, i / m_columns}, i);
+  }
+  if (cells.contains(dest)) return QObject::tr("Esta borda já está ocupada.");
+  cells.insert(dest, from);
+  QList<QPoint> queue{dest};
+  QSet<QPoint> visited{dest};
+  for (qsizetype i = 0; i < queue.size(); ++i) {
+    for (const auto &d : neighbourDirs) {
+      const auto next = queue.at(i) + QPoint(d.x, d.y);
+      if (cells.contains(next) && !visited.contains(next)) {
+        visited.insert(next);
+        queue.append(next);
+      }
+    }
+  }
+  if (visited.size() != cells.size()) return QObject::tr("Essa mudança deixaria computadores isolados.");
+
+  // Shift the whole layout one cell when snapping just outside the old bounds.
+  const QPoint shift(dest.x() < 0 ? 1 : dest.x() >= m_columns ? -1 : 0,
+                     dest.y() < 0 ? 1 : dest.y() >= m_rows ? -1 : 0);
+  ComputerList updated(m_columns);
+  updated.resize(m_computers.size());
+  for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
+    const auto pos = it.key() + shift;
+    if (pos.x() < 0 || pos.x() >= m_columns || pos.y() < 0 || pos.y() >= m_rows)
+      return QObject::tr("A disposição excede o tamanho da mesa.");
+    updated[pos.y() * m_columns + pos.x()] = m_computers.at(it.value());
+  }
+  m_computers = updated;
+  return {};
 }
 
 void ServerConfig::setConfigFile(const QString &configFile) const

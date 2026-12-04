@@ -18,7 +18,7 @@
 class QTextStream;
 class QSettings;
 class QString;
-class QFile;
+class QIODevice;
 class ServerConfigDialog;
 
 class ServerConfig : public ComputerConfig
@@ -47,9 +47,11 @@ public:
 
   bool save(const QString &fileName) const;
   bool computerExists(const QString &computerName) const;
-  void save(QFile &file) const;
+  void save(QIODevice &file) const;
   bool isFull() const;
   void commit();
+  QString moveComputer(const QString &source, const QString &anchor, const QString &side);
+  int columns() const { return m_columns; }
   int numComputers() const;
   QString getServerName() const;
   void updateServerName();

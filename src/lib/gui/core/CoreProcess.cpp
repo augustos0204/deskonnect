@@ -479,7 +479,8 @@ void CoreProcess::start(std::optional<ProcessMode> processModeOption)
               m_coreIpcClient, &ipc::CoreIpcClient::commandReceived, this, &CoreProcess::onCoreIpcMessageReceived,
               Qt::QueuedConnection
           );
-          connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [] {
+          connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [this] {
+            Q_EMIT layoutChannelReady();
             qDebug("connected to core ipc server");
           });
           connect(m_coreIpcClient, &ipc::CoreIpcClient::connectionFailed, this, [] {
@@ -613,15 +614,7 @@ QPair<bool, QString> CoreProcess::persistServerConfig() const
   }
 
   const auto configFilePath = Settings::defaultValue(Settings::Server::ExternalConfigFile).toString();
-  QFile configFile(configFilePath);
-  if (!configFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    qWarning() << "failed to open core config file for write:" << configFilePath;
-    return {false, configFile.fileName()};
-  }
-
-  m_serverConfig.save(configFile);
-  configFile.close();
-  return {Settings::isServerConfigFileReadable(), configFile.fileName()};
+  return {m_serverConfig.save(configFilePath) && Settings::isServerConfigFileReadable(), configFilePath};
 }
 
 void CoreProcess::setConnectionState(ConnectionState state)
@@ -648,6 +641,13 @@ void CoreProcess::setProcessState(ProcessState state)
   Q_EMIT processStateChanged(state);
 }
 
+bool CoreProcess::sendLayout(const QString &command, const QString &payload)
+{
+  if (!m_coreIpcClient || !m_coreIpcClient->isConnected()) return false;
+  m_coreIpcClient->sendMessage(command + "=" + payload);
+  return true;
+}
+
 void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString &args)
 {
   if (command == "connectionState") {
@@ -659,6 +659,8 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
       return;
     }
     setConnectionState(state);
+  } else if (command == "remoteLayout" || command == "requestedLayout") {
+    Q_EMIT layoutMessage(command, args);
   } else if (command == "connectedClients") {
     const auto clients = args.isEmpty() ? QStringList() : args.split(",");
     Q_EMIT connectedClientsChanged(clients);

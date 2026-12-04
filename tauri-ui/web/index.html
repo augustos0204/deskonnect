@@ -9,7 +9,7 @@
   <aside>
     <div class="brand"><span class="brandmark" aria-hidden="true"></span>Deskonnect</div>
     <nav aria-label="Navegação">
-      <button type="button" data-page="session" aria-current="page">Sessão</button>
+      <button type="button" data-page="session" aria-current="page">Minha mesa</button>
       <button type="button" data-page="activity">Atividade</button>
       <button type="button" data-page="preferences">Configuração</button>
     </nav>
@@ -18,11 +18,21 @@
   <main>
     <p id="error" class="alert" role="alert" hidden></p>
     <section id="session">
-      <header><h1>Sessão</h1><span id="status" class="status" aria-live="polite">Abrindo controles…</span></header>
+      <header><h1>Minha mesa</h1><span id="status" class="status" aria-live="polite">Abrindo controles…</span></header>
+      <div class="desk" role="region" aria-label="Mapa de computadores" tabindex="0">
+        <div id="screens" class="screens"></div>
+      </div>
+      <p id="mapNote" class="empty" hidden></p>
+      <p id="moveStatus" role="status"></p>
+      <section id="approval" hidden aria-label="Solicitação de mudança">
+        <p id="moveQuestion"></p>
+        <button type="button" id="acceptMove">Autorizar e aplicar</button>
+        <button type="button" id="denyMove">Recusar</button>
+      </section>
       <form id="connect">
         <fieldset class="role"><legend>Função deste computador</legend>
-          <label><input type="radio" name="mode" value="client" checked> Cliente</label>
-          <label><input type="radio" name="mode" value="server"> Servidor</label>
+          <label><input type="radio" name="mode" value="client" checked> Usar teclado de outro computador</label>
+          <label><input type="radio" name="mode" value="server"> Compartilhar meu teclado e mouse</label>
         </fieldset>
         <p id="destination" hidden></p>
         <div id="manualFields" hidden>
@@ -32,15 +42,15 @@
         <button class="primary" id="start" disabled>Conectar</button>
         <div class="session-actions"><button id="stop" type="button" data-action="stop" hidden>Parar sessão</button><button id="restart" type="button" data-action="restart" hidden>Reiniciar</button></div>
       </form>
-      <section id="discoveryPanel" aria-labelledby="discoveryTitle">
+      <details id="discoveryPanel"><summary>Conectar a um servidor…</summary>
         <div class="heading-row"><div><h2 id="discoveryTitle">Servidores na rede</h2>
           <label class="check"><input id="known" type="checkbox"> Incluir servidores salvos</label></div>
           <button id="discover" type="button">Buscar servidores</button></div>
         <p id="discoveryMessage" class="empty" role="status">Busque computadores que compartilham teclado e mouse.</p>
         <button id="manual" class="text-action" type="button" aria-controls="manualFields" aria-expanded="false"><span aria-hidden="true">✎</span> Inserir endereço</button>
         <ul id="servers"></ul>
-      </section>
-      <section id="serverPanel" hidden><p id="clients" aria-live="polite"></p><h2>Computadores e atalhos</h2><p>Organize os computadores para definir por qual borda o cursor passa de uma tela para outra.</p>
+      </details>
+      <section id="serverPanel" hidden>
         <button type="button" data-action="topology">Editar topologia e atalhos</button></section>
     </section>
     <section id="activity" hidden>
