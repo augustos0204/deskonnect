@@ -23,10 +23,11 @@ test('CLI uninstall stops only the owned image among two running installations',
     await mkdir(bin, {recursive:true});
     await writeFile(path.join(cwd, receipt), JSON.stringify({name:packageName}));
     const executable = path.join(bin, 'deskonnect-desktop' + (windows ? '.exe' : ''));
-    await copyFile(windows ? process.execPath : '/bin/sleep', executable);
-    const child = spawn(executable, windows ? ['-e','setInterval(() => {}, 60000)'] : ['120'], {stdio:'ignore'});
+    await copyFile(process.execPath, executable);
+    const child = spawn(executable, ['-e', "process.send('ready'); setInterval(() => {}, 60_000)"],
+      {stdio: ['ignore', 'ignore', 'inherit', 'ipc']});
     children.push(child);
-    await once(child, 'spawn');
+    await once(child, 'message', {signal: AbortSignal.timeout(5000)});
     return {cwd, bin, executable, child};
   }
   try {
@@ -39,8 +40,8 @@ test('CLI uninstall stops only the owned image among two running installations',
     const [status] = await once(uninstall, 'exit');
     assert.equal(status, 0, diagnostic);
     assert.ok(a.child.exitCode !== null || a.child.signalCode !== null, 'process in removed build survived');
-    assert.equal(b.child.exitCode, null);
-    assert.equal(b.child.signalCode, null);
+    assert.equal(b.child.exitCode, null, 'process in the other build exited');
+    assert.equal(b.child.signalCode, null, 'process in the other build was killed');
     process.kill(b.child.pid, 0);
     await assert.rejects(readFile(path.join(a.cwd, receipt)), {code:'ENOENT'});
     assert.equal(await readFile(path.join(b.cwd, receipt), 'utf8'), JSON.stringify({name:packageName}));
