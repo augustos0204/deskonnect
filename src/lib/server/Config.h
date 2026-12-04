@@ -112,6 +112,7 @@ private:
   public:
     using const_iterator = EdgeLinks::const_iterator;
 
+    void swapLinks(Cell &other) { m_neighbors.swap(other.m_neighbors); }
     bool add(const CellEdge &src, const CellEdge &dst);
     void remove(Direction side);
     void remove(Direction side, float position);
@@ -327,6 +328,7 @@ public:
   given by the direction.
   */
   bool hasNeighbor(const std::string &, Direction) const;
+  bool replaceLinks(Config &candidate);
 
   //! Check for neighbor
   /*!

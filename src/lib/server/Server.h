@@ -152,6 +152,7 @@ public:
   configuration was accepted (it must include the server's name).
   This will disconnect any clients no longer in the configuration.
   */
+  bool applyLayout(ServerConfig &candidate);
   bool setConfig(const ServerConfig &);
 
   //! Add a client

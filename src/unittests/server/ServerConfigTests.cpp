@@ -30,6 +30,27 @@ public:
 
 using namespace deskflow::server;
 
+void ServerConfigTests::applyLiveLinks()
+{
+  Config running(nullptr), proposed(nullptr), incompatible(nullptr);
+  for (Config *config : {&running, &proposed, &incompatible}) {
+    QVERIFY(config->addComputer("host"));
+    QVERIFY(config->addComputer("client"));
+  }
+  QVERIFY(running.addOption("client", kOptionClipboardSharing, 1));
+  QVERIFY(running.connect("host", Direction::Left, 0, 1, "client", 0, 1));
+  QVERIFY(proposed.connect("host", Direction::Bottom, 0, 1, "client", 0, 1));
+  QVERIFY(proposed.connect("client", Direction::Top, 0, 1, "host", 0, 1));
+  QVERIFY(running.replaceLinks(proposed));
+  QCOMPARE(running.getNeighbor("host", Direction::Bottom, .5f, nullptr), "client");
+  QCOMPARE(running.getNeighbor("client", Direction::Top, .5f, nullptr), "host");
+  QVERIFY(!running.hasNeighbor("host", Direction::Left));
+  QVERIFY(running.getOptions("client")->contains(kOptionClipboardSharing));
+  QVERIFY(incompatible.addComputer("extra"));
+  QVERIFY(!running.replaceLinks(incompatible));
+  QCOMPARE(running.getNeighbor("host", Direction::Bottom, .5f, nullptr), "client");
+}
+
 void ServerConfigTests::equalityCheck()
 {
   Config a(nullptr);

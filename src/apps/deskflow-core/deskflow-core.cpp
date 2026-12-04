@@ -166,6 +166,9 @@ int main(int argc, char **argv)
   QObject::connect(
       ipcServer, &deskflow::core::ipc::IpcServer::stopProcessRequested, coreApp, &App::quit, Qt::DirectConnection
   );
+  if (auto *server = dynamic_cast<ServerApp *>(coreApp))
+    QObject::connect(ipcServer, &deskflow::core::ipc::CoreIpcServer::layoutReloadRequested, server,
+                     &ServerApp::requestLayoutReload, Qt::DirectConnection);
   ipcServer->listen();
 
   QThread coreThread;

@@ -67,6 +67,7 @@ public:
   // Regular functions
   //
 
+  void requestLayoutReload(const QString &id);
   void reloadConfig();
   void forceReconnect();
   void resetServer();

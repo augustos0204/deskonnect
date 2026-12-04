@@ -19,6 +19,7 @@
 #include "deskflow/DisplayException.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ipc/CoreIpc.h"
+#include "deskflow/ipc/LayoutChannel.h"
 #include "net/SocketException.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
@@ -81,6 +82,18 @@ void ServerApp::reloadSignalHandler(Arch::ThreadSignal, void *)
 {
   IEventQueue *events = App::instance().getEvents();
   events->addEvent(Event(EventTypes::ServerAppReloadConfig, events->getSystemTarget()));
+}
+
+namespace {
+struct LayoutReload : EventData {
+  explicit LayoutReload(const QString &requestId) : id(requestId) {}
+  QString id;
+};
+}
+
+void ServerApp::requestLayoutReload(const QString &id)
+{
+  getEvents()->addEvent(Event(EventTypes::ServerAppReloadConfig, getEvents()->getSystemTarget(), new LayoutReload(id)));
 }
 
 void ServerApp::reloadConfig()
@@ -550,8 +563,29 @@ int ServerApp::mainLoop()
 
   // handle hangup signal by reloading the server's configuration
   ARCH->setSignalHandler(Arch::ThreadSignal::Hangup, &reloadSignalHandler, nullptr);
-  getEvents()->addHandler(EventTypes::ServerAppReloadConfig, getEvents()->getSystemTarget(), [this](const auto &) {
-    reloadConfig();
+  getEvents()->addHandler(EventTypes::ServerAppReloadConfig, getEvents()->getSystemTarget(), [this](const Event &event) {
+    const auto *request = dynamic_cast<const LayoutReload *>(event.getDataObject());
+    if (!request) {
+      reloadConfig();
+      return;
+    }
+    bool applied = false;
+    ServerConfig candidate(getEvents());
+    const auto path = Settings::serverConfigFile();
+#ifdef Q_OS_WIN
+    std::ifstream file(path.toStdWString());
+#else
+    std::ifstream file(path.toStdString());
+#endif
+    if (file.is_open() && m_server) {
+      try {
+        file >> candidate;
+        applied = m_server->applyLayout(candidate);
+      } catch (const ServerConfigReadException &e) {
+        LOG_ERR("cannot apply layout: %s", e.what());
+      }
+    }
+    ipcSendToClient("layoutReloaded", deskonnect::layout::encode({{"id", request->id}, {"applied", applied}}));
   });
 
   // handle force reconnect event by disconnecting clients.  they'll

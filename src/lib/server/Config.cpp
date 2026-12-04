@@ -442,6 +442,13 @@ bool Config::operator==(const Config &x) const
   return true;
 }
 
+bool Config::replaceLinks(Config &candidate)
+{
+  if (m_nameToCanonicalName != candidate.m_nameToCanonicalName) return false;
+  for (auto &[name, cell] : m_map) cell.swapLinks(candidate.m_map.at(name));
+  return true;
+}
+
 void Config::read(ConfigReadContext &context)
 {
   Config tmp(m_events);

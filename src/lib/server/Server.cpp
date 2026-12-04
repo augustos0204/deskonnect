@@ -204,6 +204,14 @@ size_t Server::getMaximumClipboardSizeBytes() const
   return m_maximumClipboardSize * 1024;
 }
 
+bool Server::applyLayout(ServerConfig &candidate)
+{
+  if (!m_config->replaceLinks(candidate)) return false;
+  stopSwitch();
+  m_primaryClient->reconfigure(getActivePrimarySides());
+  return true;
+}
+
 bool Server::setConfig(const ServerConfig &config)
 {
   // refuse configuration if it doesn't include the primary computer

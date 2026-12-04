@@ -11,6 +11,7 @@
 #include "common/Constants.h"
 
 #include <QLocalSocket>
+#include <QUuid>
 
 namespace deskflow::core::ipc {
 
@@ -30,6 +31,10 @@ CoreIpcServer &CoreIpcServer::instance()
 
 void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts)
 {
+  if (command == "layoutReload" && parts.size() == 2 && !QUuid(parts.at(1)).isNull()) {
+    Q_EMIT layoutReloadRequested(parts.at(1));
+    return;
+  }
   if ((command == "layoutPublish" || command == "layoutMove") && parts.size() == 2) {
     auto &box = deskonnect::layout::mailbox();
     const auto value = deskonnect::layout::decode(parts.at(1));
