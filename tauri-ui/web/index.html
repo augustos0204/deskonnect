@@ -19,8 +19,23 @@
     <p id="error" class="alert" role="alert" hidden></p>
     <section id="session">
       <header><h1>Minha mesa</h1><span id="status" class="status" aria-live="polite">Abrindo controles…</span></header>
-      <div class="desk" role="region" aria-label="Mapa de computadores" tabindex="0">
-        <div id="screens" class="screens"></div>
+      <div class="desk-frame">
+        <div class="desk" role="region" aria-label="Mapa de computadores" tabindex="0">
+          <div id="screens" class="screens"></div>
+        </div>
+        <div class="desk-tools" role="group" aria-label="Navegação do mapa">
+          <button id="deskZoomOut" type="button" aria-label="Diminuir zoom" title="Diminuir zoom">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+          </button>
+          <span id="deskZoomLevel" aria-label="Zoom atual">100%</span>
+          <button id="deskZoomIn" type="button" aria-label="Aumentar zoom" title="Aumentar zoom">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7v14"/></svg>
+          </button>
+          <button id="deskFit" type="button" aria-label="Enquadrar todas as telas">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+            Enquadrar
+          </button>
+        </div>
       </div>
       <section id="machinePanel" aria-labelledby="machineName" hidden>
         <header><h2 id="machineName" tabindex="-1"></h2><button id="closeMachine" type="button">Fechar</button></header>

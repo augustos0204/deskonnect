@@ -131,6 +131,51 @@ test("Minha mesa abre com o computador local e respeita posições e estados do 
   assert.match(doc.getElementById("mapNote").textContent, /host\.local/);
 });
 
+test("Minha mesa enquadra a grade, amplia sob o cursor e desloca só pelo fundo", async t => {
+  const {page, doc, callbacks, profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const desk = doc.querySelector(".desk");
+  const map = doc.getElementById("screens");
+  Object.defineProperties(desk, {clientWidth:{value:456}, clientHeight:{value:256}});
+  Object.defineProperties(map, {offsetWidth:{value:800}, offsetHeight:{value:200}});
+  desk.getBoundingClientRect = () => ({left:20,top:30});
+  desk.setPointerCapture = () => {};
+  const fit = () => doc.getElementById("deskFit").click();
+  const transform = () => map.style.transform;
+  fit();
+  assert.equal(transform(), "translate(28px, 78px) scale(0.5)");
+  desk.dispatchEvent(new page.window.WheelEvent("wheel", {
+    clientX:148, clientY:158, deltaY:-Math.log(2)/.002, cancelable:true
+  }));
+  assert.equal(transform(), "translate(-72px, 28px) scale(1)");
+  assert.equal(doc.getElementById("deskZoomLevel").textContent, "100%");
+  doc.getElementById("deskZoomIn").click();
+  assert.equal(transform(), "translate(-147px, 3px) scale(1.25)");
+  doc.getElementById("deskZoomOut").click();
+  assert.equal(transform(), "translate(-72px, 28px) scale(1)");
+
+  const pointer = (type, target, clientX, clientY, pointerId = 1) => target.dispatchEvent(Object.assign(
+    new page.window.MouseEvent(type, {clientX, clientY, button:0, bubbles:true}), {pointerId}));
+  pointer("pointerdown", map.querySelector(".screen"), 100, 100);
+  pointer("pointermove", desk, 110, 120);
+  assert.equal(transform(), "translate(-72px, 28px) scale(1)");
+  pointer("pointerdown", desk, 100, 100);
+  pointer("pointermove", desk, 110, 120);
+  pointer("pointerup", desk, 110, 120);
+  assert.equal(transform(), "translate(-62px, 48px) scale(1)");
+  callbacks["desktop-update"]({payload:{type:"state",value:{...profile,revision:"new-layout"}}});
+  assert.equal(transform(), "translate(-62px, 48px) scale(1)");
+  fit();
+  assert.equal(transform(), "translate(28px, 78px) scale(0.5)");
+  pointer("pointerdown", desk, 100, 100);
+  pointer("pointerdown", desk, 150, 100, 2);
+  pointer("pointermove", desk, 200, 100, 2);
+  assert.equal(doc.getElementById("deskZoomLevel").textContent, "100%");
+  pointer("pointercancel", desk, 200, 100, 2);
+  pointer("pointerup", desk, 100, 100);
+  assert.equal(desk.hasAttribute("data-panning"), false);
+});
+
 test("cliente move por borda, aguarda o servidor e usa o nome canônico recebido", async t => {
   const {page, doc, callbacks, calls, profile} = await desktop(() => ({servers:[]}));
   t.after(() => page.window.close());
@@ -149,17 +194,20 @@ test("cliente move por borda, aguarda o servidor e usa o nome canônico recebido
   const [server, client] = doc.querySelectorAll(".screen");
   assert.equal(client.dataset.local, "true");
   assert.equal(server.querySelector("small").textContent, "Servidor");
-  server.getBoundingClientRect = () => ({width:100,height:80,left:0,top:0});
+  doc.getElementById("deskZoomIn").click();
+  doc.getElementById("screens").style.rowGap = "25px";
+  server.getBoundingClientRect = () => ({width:125,height:100,left:20,top:30});
   const transfer = {setData() {}};
-  const fire = (element, type, clientX = 50, clientY = 79) => element.dispatchEvent(Object.assign(new page.window.Event(type, {cancelable:true,bubbles:true}), {
+  const fire = (element, type, clientX = 82.5, clientY = 180) => element.dispatchEvent(Object.assign(new page.window.Event(type, {cancelable:true,bubbles:true}), {
     dataTransfer:transfer, clientX, clientY
   }));
   fire(client,"dragstart");
   fire(server,"dragover");
   assert.equal(doc.querySelector(".monitor-preview").dataset.side,"down");
-  fire(doc.querySelector(".desk"),"dragover",50,150);
+  assert.equal(doc.querySelector(".monitor-preview").style.top,"105px");
+  fire(doc.querySelector(".desk"),"dragover");
   assert.equal(doc.querySelector(".monitor-preview").dataset.side,"down");
-  fire(doc.querySelector(".desk"),"drop",50,150);
+  fire(doc.querySelector(".desk"),"drop");
   const move = calls.at(-1).args.request;
   assert.ok(doc.querySelector(".monitor-preview"));
   assert.equal(move.action,"moveScreen");

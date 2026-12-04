@@ -53,6 +53,121 @@ function finishMove(message) {
   $("moveStatus").textContent = message;
 }
 const desk = document.querySelector(".desk");
+const map = $("screens");
+const zoomIn = $("deskZoomIn"), zoomOut = $("deskZoomOut");
+const zoomLabel = $("deskZoomLevel");
+const precisePercent = new Intl.NumberFormat("pt-BR", {style:"percent", maximumFractionDigits:2});
+const minZoom = .25, maxZoom = 2.5, zoomStep = 1.25;
+let viewX = 0, viewY = 0, zoom = 1, fitZoom = 1, followFit = true;
+
+function renderView() {
+  map.style.transform = `translate(${viewX}px, ${viewY}px) scale(${zoom})`;
+  const percent = zoom < .01 ? precisePercent.format(zoom) : Math.round(zoom * 100) + "%";
+  if (zoomLabel.textContent !== percent) zoomLabel.textContent = percent;
+  zoomIn.disabled = zoom >= maxZoom;
+  zoomOut.disabled = zoom <= Math.min(minZoom, fitZoom);
+}
+
+function frameDesk() {
+  const width = desk.clientWidth, height = desk.clientHeight;
+  if (!width || !height || !map.offsetWidth || !map.offsetHeight) return;
+  fitZoom = Math.min(1, Math.max(1, width - 56) / map.offsetWidth, Math.max(1, height - 56) / map.offsetHeight);
+  if (!followFit) return;
+  zoom = fitZoom;
+  viewX = (width - map.offsetWidth * zoom) / 2;
+  viewY = (height - map.offsetHeight * zoom) / 2;
+  renderView();
+}
+
+function zoomDesk(factor, x = desk.clientWidth / 2, y = desk.clientHeight / 2) {
+  const next = Math.max(Math.min(minZoom, fitZoom), Math.min(maxZoom, zoom * factor));
+  if (next === zoom) return;
+  followFit = false;
+  viewX = x - (x - viewX) * next / zoom;
+  viewY = y - (y - viewY) * next / zoom;
+  zoom = next;
+  renderView();
+}
+
+function panDesk(dx, dy) {
+  if (!dx && !dy) return;
+  followFit = false;
+  viewX += dx;
+  viewY += dy;
+  renderView();
+}
+
+function deskPoint(event) {
+  const box = desk.getBoundingClientRect();
+  return {x: event.clientX - box.left, y: event.clientY - box.top};
+}
+
+function fitDesk() {
+  followFit = true;
+  frameDesk();
+}
+
+zoomIn.addEventListener("click", () => zoomDesk(zoomStep));
+zoomOut.addEventListener("click", () => zoomDesk(1 / zoomStep));
+$("deskFit").addEventListener("click", fitDesk);
+desk.addEventListener("wheel", event => {
+  if (drag) return;
+  event.preventDefault();
+  const {x,y} = deskPoint(event);
+  const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? desk.clientHeight : 1;
+  zoomDesk(Math.exp(-event.deltaY * units * .002), x, y);
+}, {passive:false});
+desk.addEventListener("keydown", event => {
+  if (event.target !== desk) return;
+  if (event.key === "+" || event.key === "=") zoomDesk(zoomStep);
+  else if (event.key === "-") zoomDesk(1 / zoomStep);
+  else if (event.key === "Home") fitDesk();
+  else if (event.key === "ArrowLeft") panDesk(48, 0);
+  else if (event.key === "ArrowRight") panDesk(-48, 0);
+  else if (event.key === "ArrowUp") panDesk(0, 48);
+  else if (event.key === "ArrowDown") panDesk(0, -48);
+  else return;
+  event.preventDefault();
+});
+
+const deskPointers = new Map();
+desk.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || event.target.closest(".screen") || drag || deskPointers.size >= 2) return;
+  desk.setPointerCapture(event.pointerId);
+  deskPointers.set(event.pointerId, deskPoint(event));
+  desk.dataset.panning = "";
+});
+desk.addEventListener("pointermove", event => {
+  const previous = deskPointers.get(event.pointerId);
+  if (!previous) return;
+  const next = deskPoint(event);
+  const dx = next.x - previous.x, dy = next.y - previous.y;
+  if (deskPointers.size === 2) {
+    const [first, second] = deskPointers.values();
+    const other = previous === first ? second : first;
+    const distance = Math.hypot(previous.x - other.x, previous.y - other.y);
+    if (distance > 0) {
+      zoomDesk(Math.hypot(next.x - other.x, next.y - other.y) / distance,
+        (previous.x + other.x) / 2, (previous.y + other.y) / 2);
+    }
+    panDesk(dx / 2, dy / 2);
+  } else {
+    panDesk(dx, dy);
+  }
+  deskPointers.set(event.pointerId, next);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  desk.addEventListener(type, event => {
+    deskPointers.delete(event.pointerId);
+    if (!deskPointers.size) delete desk.dataset.panning;
+  });
+}
+if (typeof ResizeObserver !== "undefined") {
+  const resize = new ResizeObserver(frameDesk);
+  resize.observe(desk);
+  resize.observe(map);
+}
+
 const directions = [["left",-1,0], ["right",1,0], ["up",0,-1], ["down",0,1]];
 const ghost = document.createElement("div");
 ghost.className = "monitor-preview";
@@ -86,15 +201,14 @@ function validSlots(source, pieces, bounds) {
 }
 function preview(event) {
   if (!drag || waitingId) return;
-  const map = $("screens");
   const css = getComputedStyle(map);
   const gapX = parseFloat(css.columnGap) || 0, gapY = parseFloat(css.rowGap) || 0;
   let nearest, previous, distance = Infinity;
   for (const slot of drag.slots) {
     const anchor = deskModel.nodes.get(slot.anchor);
     const box = anchor.getBoundingClientRect();
-    const ox = slot.dx * (box.width + gapX), oy = slot.dy * (box.height + gapY);
-    const d = Math.hypot(event.clientX-box.left-box.width/2-ox, event.clientY-box.top-box.height/2-oy);
+    const ox = slot.dx * (box.width / zoom + gapX), oy = slot.dy * (box.height / zoom + gapY);
+    const d = Math.hypot(event.clientX-box.left-box.width/2-ox*zoom, event.clientY-box.top-box.height/2-oy*zoom);
     if (slot === selectedSlot) previous = {slot,anchor,ox,oy,d};
     if (d < distance) { nearest = {slot,anchor,ox,oy}; distance = d; }
   }
@@ -128,7 +242,7 @@ desk.addEventListener("drop", async event => {
 function enableMove(screen, piece) {
   screen.draggable = true;
   screen.addEventListener("dragstart", event => {
-    if (waitingId || event.target.closest("button")) {
+    if (waitingId || deskPointers.size || event.target.closest("button")) {
       event.preventDefault(); return;
     }
     drag = {source:piece.name, slots:validSlots(piece, deskModel.pieces, deskModel.bounds)};
@@ -232,7 +346,6 @@ function drawDesk(s) {
   const left = Math.min(...pieces.map(piece => piece.column));
   const top = Math.min(...pieces.map(piece => piece.row));
   const clients = remote ? (Array.isArray(remote.clients) ? remote.clients : []) : s.clients || [];
-  const map = $("screens");
   const revision = remote?.revision || s.revision;
   const info = piece => {
     const local = s.machines?.[s.name] || {};
@@ -244,7 +357,7 @@ function drawDesk(s) {
   const nodes = sameCards ? deskModel.nodes : new Map();
   const oldRects = new Map();
   if (!sameCards) {
-    for (const [name,node] of deskModel?.nodes || []) oldRects.set(name,node.getBoundingClientRect());
+    for (const [name,node] of deskModel?.nodes || []) oldRects.set(name,{left:node.offsetLeft,top:node.offsetTop});
     clearPreview();
     map.replaceChildren();
   }
@@ -286,12 +399,13 @@ function drawDesk(s) {
   }
   if (oldRects.size && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
     for (const [name,node] of nodes) {
-      const old = oldRects.get(name), box = node.getBoundingClientRect();
-      if (old && (old.left !== box.left || old.top !== box.top))
-        node.animate?.([{transform:`translate(${old.left-box.left}px,${old.top-box.top}px)`},{transform:"none"}],
+      const old = oldRects.get(name);
+      if (old && (old.left !== node.offsetLeft || old.top !== node.offsetTop))
+        node.animate?.([{transform:`translate(${old.left-node.offsetLeft}px,${old.top-node.offsetTop}px)`},{transform:"none"}],
           {duration:180,easing:"ease-out"});
     }
   }
+  if (!sameCards) frameDesk();
   renderDetails();
   const note = $("mapNote");
   const unplaced = clients.filter(name => !pieces.some(piece => piece.name === name));
