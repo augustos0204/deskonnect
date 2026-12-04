@@ -33,11 +33,15 @@ Os caminhos validados são registrados em `%LOCALAPPDATA%\Deskonnect\sdk\<arquit
 
 Para remover a instalação independente dos Build Tools 2022, execute `npx deskonnect prepare-windows --uninstall`. Isso afeta outros projetos que usam essas ferramentas. A CLI procura o pacote exato pelo ID do WinGet e, quando o ID não corresponde ao registro local, tenta o nome exato da instalação. Para reinstalar, execute `npx deskonnect prepare-windows`.
 
+## Desinstalar
+
+Feche o aplicativo e execute `npx deskonnect uninstall` na pasta em que rodou `npx deskonnect install`. O comando verifica o recibo da CLI e remove a pasta de executáveis `Deskonnect` (ou `Deskonnect.app` no macOS). No Windows também solicita elevação para remover o serviço compartilhado da CLI e a regra de firewall. Use `npx deskonnect uninstall --no-service` para remover apenas a cópia local, inclusive quando outra instalação usa o mesmo serviço. As configurações pessoais, os SDKs e o pacote npm são preservados.
+
 ## Instalar o serviço do Windows
 
 Feche o Deskonnect e execute `npx deskonnect install`. Após entregar o aplicativo, a CLI pede elevação pelo UAC para a etapa do serviço. O Windows PowerShell copia o daemon, o core e suas DLLs do build validado para `%ProgramFiles%\Deskonnect CLI Service\app`, registra o serviço Deskonnect com início automático e confirma que está em execução. A CLI também registra uma regra de entrada TCP para o executável protegido do core, limitada à sub-rede local nos perfis Privado e Público. Reinstalar atualiza a regra existente da CLI. A remoção do serviço exclui essa regra. A TUI acompanha a operação. O instalador npm usa as ferramentas nativas do Windows e dispensa WiX e o SDK .NET.
 
-Para usar apenas o aplicativo na sessão do usuário, execute `npx deskonnect install --no-service`. Para remover o serviço e sua cópia protegida dos binários, execute `npx deskonnect install --uninstall`. A CLI verifica a marca de propriedade e o caminho registrado antes de atualizar ou remover. Se o serviço pertencer a um MSI anterior, desinstale esse pacote em **Aplicativos instalados** antes de migrar. O aplicativo local e os SDKs são independentes da remoção do serviço.
+Para usar apenas o aplicativo na sessão do usuário, execute `npx deskonnect install --no-service`. Para remover o serviço e sua cópia protegida dos binários, execute `npx deskonnect uninstall --service`. A CLI verifica a marca de propriedade e o caminho registrado antes de atualizar ou remover. Se o serviço pertencer a um MSI anterior, desinstale esse pacote em **Aplicativos instalados** antes de migrar. O aplicativo local e os SDKs são independentes da remoção do serviço.
 
 Se a elevação for cancelada, o aplicativo já entregue continua disponível. Use `Get-Service Deskonnect` para verificar o estado. Se você selecionou Disable no aviso de serviço offline, reative o modo de serviço nas configurações da interface.
 

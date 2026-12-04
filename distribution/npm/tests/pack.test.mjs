@@ -42,5 +42,6 @@ test('public npm tarball contains build sources without local build products', a
   await mkdir(destination);
   const help = npm(['exec', '--offline', '--', 'deskonnect', '--help'], destination);
   assert.match(help, /install\s+Compila/);
+  assert.match(help, /uninstall\s+Remove/);
   assert.match(help, /prepare-windows\s+Prepara/);
 });

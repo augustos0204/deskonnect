@@ -475,9 +475,7 @@ export async function rustTools(manifest, work, env, log) {
     throw new Error('Rust incompatível com ' + manifest.host);
 }
 
-export async function deliver(source, destination, name) {
-  const target = path.join(destination, name);
-  const receipt = path.join(destination, '.deskonnect-npm-install.json');
+async function lockInstallation(destination) {
   const lock = path.join(destination, '.deskonnect-install.lock');
   try {
     await mkdir(lock);
@@ -485,6 +483,13 @@ export async function deliver(source, destination, name) {
     if (error.code === 'EEXIST') throw new Error('Instalação em andamento ou interrompida: ' + lock);
     throw error;
   }
+  return lock;
+}
+
+export async function deliver(source, destination, name) {
+  const target = path.join(destination, name);
+  const receipt = path.join(destination, '.deskonnect-npm-install.json');
+  const lock = await lockInstallation(destination);
   let previous = false;
   try {
     const registered = JSON.stringify({name});
@@ -511,6 +516,30 @@ export async function deliver(source, destination, name) {
     if (!previous || !existsSync(path.join(lock, 'previous'))) await rm(lock, {recursive: true, force: true});
   }
   return target;
+}
+
+export async function removeInstallation(destination, beforeRemove) {
+  const name = process.platform === 'darwin' ? 'Deskonnect.app' : 'Deskonnect';
+  const target = path.join(destination, name);
+  const receipt = path.join(destination, '.deskonnect-npm-install.json');
+  const lock = await lockInstallation(destination);
+  try {
+    let registered;
+    try {
+      registered = await readFile(receipt, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      if (!existsSync(target)) return 'Nenhuma instalação local nesta pasta.';
+    }
+    if (registered !== JSON.stringify({name}))
+      throw new Error('Destino sem registro válido do instalador: ' + target);
+    if (beforeRemove) await beforeRemove();
+    await rm(target, {recursive: true, force: true});
+    await rm(receipt);
+    return 'Aplicativo removido de ' + destination;
+  } finally {
+    await rm(lock, {recursive: true});
+  }
 }
 
 async function serviceFiles(stage) {

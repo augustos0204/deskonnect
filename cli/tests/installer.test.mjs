@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { atLeast, deliver, download, downloadArchives, installTools, manifestFor, preparedSdkEnvironment, prepareWindowsSdks, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
+import { atLeast, deliver, removeInstallation, download, downloadArchives, installTools, manifestFor, preparedSdkEnvironment, prepareWindowsSdks, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
 import { setupLogger } from '../install/setup-ui.mjs';
 
 async function sandbox(t) {
@@ -199,6 +199,32 @@ test('delivery updates owned installations and preserves unrelated or failed des
   await deliver(app, dest, 'Deskonnect');
   assert.equal(await read(), 'v2');
   assert.ok(!(await readdir(dest)).includes('.deskonnect-install.lock'));
+});
+
+test('uninstall checks ownership and lock before service removal and preserves files on cancellation', async t => {
+  const dir = await sandbox(t);
+  const name = process.platform === 'darwin' ? 'Deskonnect.app' : 'Deskonnect';
+  const app = path.join(dir, name);
+  const receipt = path.join(dir, '.deskonnect-npm-install.json');
+  const lock = path.join(dir, '.deskonnect-install.lock');
+  let calls = 0;
+  const remove = () => removeInstallation(dir, () => { calls++; });
+  await mkdir(app);
+  await writeFile(path.join(dir, 'keep'), 'other file');
+  await assert.rejects(remove(), /sem registro/);
+  await writeFile(receipt, '{"name":".."}');
+  await assert.rejects(remove(), /sem registro/);
+  await writeFile(receipt, JSON.stringify({name}));
+  await mkdir(lock);
+  await assert.rejects(remove(), /em andamento/);
+  await rm(lock, {recursive: true});
+  await assert.rejects(removeInstallation(dir, () => { throw new Error('UAC cancelado'); }), /UAC/);
+  assert.equal(calls, 0);
+  assert.deepEqual(await readdir(app), []);
+  await remove();
+  assert.match(await remove(), /Nenhuma instalação/);
+  assert.equal(calls, 1);
+  assert.deepEqual(await readdir(dir), ['keep']);
 });
 
 test('official portable toolchain builds a Rust program', {

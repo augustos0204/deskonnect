@@ -33,3 +33,25 @@ test('discovers new command modules and forwards their arguments and exit code',
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Comando desconhecido/);
 });
+
+test('service-only uninstall skips the local installation', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'deskonnect-service-command-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await cp(new URL('../commands', import.meta.url), path.join(root, 'commands'), {recursive: true});
+  await mkdir(path.join(root, 'install'));
+  await writeFile(path.join(root, 'install/install.mjs'), `
+    export function removeInstallation() { throw new Error('unexpected application removal'); }
+    export function uninstallWindowsService() { return 'service removed'; }
+  `);
+  await cp(new URL('../install/setup-ui.mjs', import.meta.url), path.join(root, 'install/setup-ui.mjs'));
+  await writeFile(path.join(root, 'test.mjs'), `
+    import assert from 'node:assert/strict';
+    import {run as uninstall} from './commands/uninstall.mjs';
+    Object.defineProperty(process, 'platform', {value: 'win32'});
+    assert.equal(await uninstall(['--service']), 0);
+    await assert.rejects(uninstall(['--service', '--no-service']), /Uso/);
+  `);
+  const result = spawnSync(process.execPath, ['test.mjs'], {cwd: root, encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /service removed/);
+});
