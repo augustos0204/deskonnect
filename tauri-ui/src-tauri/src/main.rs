@@ -5,32 +5,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     env,
-    io::{BufRead, BufReader, Write},
+    io::Write,
     path::PathBuf,
-    process::{Child, Command, Stdio},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Mutex,
-    },
-    thread,
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(native_session)]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Default)]
 struct Controller {
-    child: Mutex<Option<Child>>,
+    running: AtomicBool,
     quitting: AtomicBool,
 }
 
-fn program(gui: bool) -> Result<PathBuf, String> {
-    let name = if gui && cfg!(target_os = "macos") {
-        "Deskonnect"
-    } else if gui {
-        "deskonnect"
-    } else {
-        "deskonnect-core"
-    };
-    let name = format!("{}{}", name, env::consts::EXE_SUFFIX);
+fn core_program() -> Result<PathBuf, String> {
+    let name = format!("deskonnect-core{}", env::consts::EXE_SUFFIX);
     let directory = match env::var_os("DESKONNECT_BIN_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => env::current_exe()
@@ -57,22 +48,97 @@ fn program(gui: bool) -> Result<PathBuf, String> {
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 enum DesktopAction {
     Snapshot,
-    ShareUser { enabled: bool },
+    CloseWindow,
+    ShareUser {
+        enabled: bool,
+    },
     Quit,
-    Start { mode: Mode, host: String, port: u16 },
+    Start {
+        mode: Mode,
+        host: String,
+        port: u16,
+    },
     Stop,
     Restart,
-    Settings,
-    Topology,
-    MoveScreen { id: String, revision: String, source: String, anchor: String, side: String },
-    RequestManager { id: String },
-    DecideManager { id: String, accept: bool },
-    RevokeManager { session: String },
-    ClientOptions,
-    Fingerprint,
-    Advanced,
-    Activity,
-    Help,
+    SaveSource {
+        original: serde_json::Map<String, Value>,
+        options: serde_json::Map<String, Value>,
+    },
+    SaveApplication {
+        original: serde_json::Map<String, Value>,
+        options: serde_json::Map<String, Value>,
+    },
+    SaveNetwork {
+        original: serde_json::Map<String, Value>,
+        options: serde_json::Map<String, Value>,
+    },
+    RegenerateCertificate {
+        bits: u16,
+        original: serde_json::Map<String, Value>,
+    },
+    SaveDiagnostics {
+        original: serde_json::Map<String, Value>,
+        options: serde_json::Map<String, Value>,
+    },
+    ExportServer,
+    SaveServerOptions {
+        revision: String,
+        options: serde_json::Map<String, Value>,
+    },
+    MoveScreen {
+        id: String,
+        revision: String,
+        source: String,
+        anchor: String,
+        side: String,
+    },
+    RequestManager {
+        id: String,
+    },
+    DecideManager {
+        id: String,
+        accept: bool,
+    },
+    RevokeManager {
+        session: String,
+    },
+    SaveClientOptions {
+        options: serde_json::Map<String, Value>,
+    },
+    ClearHistory,
+    DismissLayouts {
+        remember: bool,
+    },
+    DaemonDecision {
+        choice: DaemonChoice,
+    },
+    DecideInvitation {
+        id: String,
+        accept: bool,
+    },
+    RenameComputer {
+        name: String,
+        replacement: String,
+        revision: String,
+        editor: String,
+    },
+    RemoveComputer {
+        name: String,
+        revision: String,
+        editor: String,
+    },
+    ResetProfile {
+        revision: String,
+        editor: String,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum DaemonChoice {
+    Retry,
+    Desktop,
+    Ignore,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -82,6 +148,7 @@ enum Mode {
     Client,
 }
 
+#[cfg(native_session)]
 #[derive(Serialize, Deserialize, Clone)]
 struct NativeEvent {
     #[serde(rename = "type")]
@@ -89,82 +156,110 @@ struct NativeEvent {
     value: Value,
 }
 
-fn ensure_controller(app: &AppHandle, child: &mut Option<Child>) -> Result<(), String> {
-    if let Some(existing) = child {
-        if existing.try_wait().map_err(|e| e.to_string())?.is_none() {
-            return Ok(());
-        }
-    }
-    let mut bridge = Command::new(program(true)?)
-        .arg("--tauri-bridge")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Could not open Deskonnect controls: {e}"))?;
-    let output = bridge.stdout.take().ok_or("Missing controller output")?;
-    let handle = app.clone();
-    thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(Result::ok) {
-            if let Ok(event) = serde_json::from_str::<NativeEvent>(&line) {
-                if event.kind == "window" {
-                    if let Some(window) = handle.get_webview_window("main") {
-                        match event.value.as_str() {
-                            Some("show") => {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                            Some("hide") => {
-                                let _ = window.hide();
-                            }
-                            Some("quit") => {
-                                handle.exit(0);
-                                return;
-                            }
-                            _ => {}
-                        }
+#[cfg(native_session)]
+extern "C" {
+    fn deskonnect_session_run(
+        path: *const std::ffi::c_char,
+        reset_profile: i32,
+        callback: extern "C" fn(*const std::ffi::c_void, *const u8, usize),
+        context: *const std::ffi::c_void,
+    ) -> i32;
+    fn deskonnect_session_submit(bytes: *const u8, size: usize) -> i32;
+}
+
+#[cfg(native_session)]
+extern "C" fn receive_event(context: *const std::ffi::c_void, bytes: *const u8, size: usize) {
+    // Both pointers remain valid for the duration of this synchronous native callback.
+    let handle = unsafe { &*context.cast::<AppHandle>() };
+    if let Ok(event) =
+        serde_json::from_slice::<NativeEvent>(unsafe { std::slice::from_raw_parts(bytes, size) })
+    {
+        if event.kind == "window" {
+            if let Some(window) = handle.get_webview_window("main") {
+                match event.value.as_str() {
+                    Some("show") => {
+                        let _ = window.show();
+                        let _ = window.set_focus();
                     }
-                } else {
-                    let _ = handle.emit("desktop-update", event);
+                    Some("hide") => {
+                        let _ = window.hide();
+                    }
+                    Some("quit") => {
+                        handle
+                            .state::<Controller>()
+                            .quitting
+                            .store(true, Ordering::Release);
+                        return;
+                    }
+                    _ => {}
                 }
             }
+        } else if event.kind == "serverExport" {
+            let result = handle
+                .path()
+                .download_dir()
+                .map_err(|err| err.to_string())
+                .and_then(|dir| {
+                    export_config(&dir, event.value.as_str().ok_or("Configuração inválida.")?)
+                        .map_err(|err| err.to_string())
+                });
+            let _ = handle.emit(
+                "server-export-result",
+                result.map(|path| path.display().to_string()),
+            );
+        } else {
+            let _ = handle.emit("desktop-update", event);
         }
-        if handle
-            .state::<Controller>()
-            .quitting
-            .load(Ordering::Relaxed)
-        {
-            handle.exit(0);
-            return;
-        }
-        if let Some(window) = handle.get_webview_window("main") {
-            let _ = window.show();
-        }
-        let _ = handle.emit("desktop-closed", ());
-    });
-    *child = Some(bridge);
+    }
+}
+
+#[cfg(native_session)]
+fn start_session(handle: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::ffi::CString::new(env::current_exe()?.to_string_lossy().as_bytes())?;
+    handle
+        .state::<Controller>()
+        .running
+        .store(true, Ordering::Release);
+    std::thread::Builder::new()
+        .name("desktop-session".into())
+        .spawn(move || {
+            let code = unsafe {
+                deskonnect_session_run(
+                    path.as_ptr(),
+                    i32::from(
+                        env::args_os()
+                            .skip(1)
+                            .eq([std::ffi::OsString::from("--reset")]),
+                    ),
+                    receive_event,
+                    (&handle as *const AppHandle).cast(),
+                )
+            };
+            handle
+                .state::<Controller>()
+                .running
+                .store(false, Ordering::Release);
+            handle.exit(code);
+        })?;
     Ok(())
 }
 
-#[tauri::command]
-fn control(
-    app: AppHandle,
-    controller: State<Controller>,
-    request: DesktopAction,
-) -> Result<(), String> {
-    let mut child = controller.child.lock().map_err(|e| e.to_string())?;
-    if let Err(error) = ensure_controller(&app, &mut child) {
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.show();
-        }
-        return Err(error);
+fn submit(request: &DesktopAction) -> Result<(), String> {
+    let bytes = serde_json::to_vec(request).map_err(|e| e.to_string())?;
+    #[cfg(native_session)]
+    if unsafe { deskonnect_session_submit(bytes.as_ptr(), bytes.len()) } != 0 {
+        return Ok(());
     }
-    let input = child
-        .as_mut()
-        .and_then(|child| child.stdin.as_mut())
-        .ok_or("Controller is closed")?;
-    let mut message = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
-    message.push(b'\n');
-    input.write_all(&message).map_err(|e| e.to_string())
+    let _ = bytes;
+    Err("A sessão nativa está indisponível ou ocupada.".into())
+}
+
+#[tauri::command]
+fn control(controller: State<Controller>, request: DesktopAction) -> Result<(), String> {
+    if !controller.running.load(Ordering::Acquire) {
+        return Err("Sessão indisponível.".into());
+    }
+    submit(&request)
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -226,7 +321,7 @@ fn parse_discovery(bytes: &[u8]) -> Result<Discovery, String> {
 #[tauri::command]
 async fn discover(known: bool) -> Result<Discovery, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut command = Command::new(program(false)?);
+        let mut command = Command::new(core_program()?);
         command.args(["discover", "--json", "--lan"]);
         if known {
             command.arg("--known");
@@ -249,33 +344,134 @@ async fn discover(known: bool) -> Result<Discovery, String> {
 // Let the controller disconnect the session before dismissing the last window.
 fn request_quit(app: &AppHandle) -> bool {
     let controller = app.state::<Controller>();
-    let Ok(mut guard) = controller.child.lock() else {
-        return false;
-    };
-    let Some(child) = guard.as_mut() else {
-        return false;
-    };
-    if !matches!(child.try_wait(), Ok(None)) {
-        return false;
+    controller.running.load(Ordering::Acquire)
+        && (controller.quitting.load(Ordering::Acquire) || submit(&DesktopAction::Quit).is_ok())
+}
+
+// Create exclusively so simultaneous exports and existing files are preserved.
+fn export_config(directory: &std::path::Path, content: &str) -> std::io::Result<PathBuf> {
+    for index in 0..1000 {
+        let name = if index == 0 {
+            "Deskonnect.conf".to_owned()
+        } else {
+            format!("Deskonnect-{index}.conf")
+        };
+        let path = directory.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                if let Err(error) = file
+                    .write_all(content.as_bytes())
+                    .and_then(|_| file.sync_all())
+                {
+                    drop(file);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(error);
+                }
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
     }
-    controller.quitting.store(true, Ordering::Relaxed);
-    child
-        .stdin
-        .as_mut()
-        .is_some_and(|input| input.write_all(b"{\"action\":\"quit\"}\n").is_ok())
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "A pasta Downloads já contém mil exportações.",
+    ))
+}
+
+#[tauri::command]
+async fn open_activity(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("activity") {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "activity",
+        tauri::WebviewUrl::App("activity.html".into()),
+    )
+    .title("Deskonnect · Atividade")
+    .inner_size(720., 440.)
+    .build()
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn help_topic(topic: &str) -> Result<&'static str, String> {
+    match topic {
+        "configuration" => Ok(include_str!("../../../docs/Configuration.md")),
+        "issues" => Ok(include_str!("../../../docs/Issues.md")),
+        "security" => Ok(include_str!("../../../docs/Security.md")),
+        _ => Err("Guia desconhecido.".into()),
+    }
+}
+
+fn install_tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    let show = MenuItem::with_id(app, "show", "Mostrar", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut tray = tauri::tray::TrayIconBuilder::with_id("desktop")
+        .tooltip("Deskonnect")
+        .menu(&menu);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.on_menu_event(|app, event| match event.id().as_ref() {
+        "show" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }
+        "quit" => {
+            if !request_quit(app) {
+                app.exit(0);
+            }
+        }
+        _ => {}
+    })
+    .build(app)?;
+    Ok(())
 }
 
 fn main() {
     tauri::Builder::default()
         .manage(Controller::default())
+        .setup(|app| {
+            #[cfg(native_session)]
+            start_session(app.handle().clone())?;
+            if let Err(error) = install_tray(app.handle()) {
+                eprintln!("Bandeja indisponível: {error}");
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if request_quit(window.app_handle()) {
-                    api.prevent_close();
+                if window.label() == "main" {
+                    let app = window.app_handle();
+                    let handled = if app.tray_by_id("desktop").is_some() {
+                        submit(&DesktopAction::CloseWindow).is_ok()
+                    } else {
+                        request_quit(app)
+                    };
+                    if handled {
+                        api.prevent_close();
+                    }
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![control, discover])
+        .invoke_handler(tauri::generate_handler![
+            control,
+            discover,
+            open_activity,
+            help_topic
+        ])
         .build(tauri::generate_context!())
         .expect("Deskonnect desktop initialization failed")
         .run(|app, event| {
@@ -287,23 +483,31 @@ fn main() {
                     api.prevent_exit();
                 }
             }
-            if let tauri::RunEvent::Exit = event {
-                if let Ok(mut child) = app.state::<Controller>().child.lock() {
-                    if let Some(mut bridge) = child.take() {
-                        // EOF asks the controller to shut down its managed desktop core cleanly.
-                        drop(bridge.stdin.take());
-                        thread::spawn(move || {
-                            let _ = bridge.wait();
-                        });
-                    }
-                }
-            }
         });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn export_preserves_earlier_configurations() {
+        let dir = env::temp_dir().join(format!(
+            "deskonnect-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let first = export_config(&dir, "first").unwrap();
+        let second = export_config(&dir, "second").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "first");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "second");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn discovery_contract_preserves_scoped_ipv6_and_unknown_os() {
         let sample = br#"{"schemaVersion":1,"servers":[{"name":"Office","host":"fe80::1%en0","port":24800,"protocol":"synergy","os":"unknown","tls":true}]}"#;

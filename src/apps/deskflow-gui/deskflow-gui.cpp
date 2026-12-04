@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "TauriBridge.h"
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
 #include "common/I18N.h"
@@ -81,10 +80,8 @@ int main(int argc, char *argv[])
   parser.addOption(helpOption);
   parser.addOption(versionOption);
   parser.addOption(resetOption);
-  const QCommandLineOption bridgeOption("tauri-bridge", "Serve the Deskflow desktop interface over standard I/O");
-  parser.addOption(bridgeOption);
   parser.parse(QCoreApplication::arguments());
-  QTextStream(parser.isSet(bridgeOption) ? stderr : stdout) << "initial language: " << language << '\n';
+  QTextStream(stdout) << "initial language: " << language << '\n';
 
   if (!parser.errorText().isEmpty()) {
     qCritical().noquote() << parser.errorText() << "\nUse --help for more information.";
@@ -114,10 +111,6 @@ int main(int argc, char *argv[])
 
   // If we can create 1 byte of SHM we are the only instance
   if (!sharedMemory.create(1)) {
-    if (parser.isSet(bridgeOption)) {
-      QTextStream(stderr) << "A Deskonnect interface is already running." << Qt::endl;
-      return s_exitDuplicate;
-    }
     // Ping the running instance to have it show itself
     QLocalSocket socket;
     socket.connectToServer(shmId, QLocalSocket::ReadOnly);
@@ -130,18 +123,7 @@ int main(int argc, char *argv[])
     return s_exitDuplicate;
   }
 
-#ifdef DESKONNECT_WINDOWS_TRAY
-  if (QCoreApplication::arguments().size() == 1) {
-    // The tray starts this controller again with --tauri-bridge and owns the session.
-    sharedMemory.detach();
-    QProcess desktop;
-    desktop.setProgram(QCoreApplication::applicationDirPath() + QStringLiteral("/deskonnect-desktop.exe"));
-    if (desktop.startDetached())
-      return s_exitSuccess;
-    QMessageBox::critical(nullptr, kAppName, QObject::tr("Could not start the Deskonnect tray: %1").arg(desktop.errorString()));
-    return s_exitFailed;
-  }
-#endif
+
 
   if (!deskflow::platform::isMac() && qEnvironmentVariable("XDG_CURRENT_DESKTOP") != QLatin1String("KDE")) {
     QApplication::setStyle("fusion");
@@ -150,8 +132,6 @@ int main(int argc, char *argv[])
   // Sets the fallback icon path and fallback theme
   updateIconTheme();
 
-  if (parser.isSet(bridgeOption))
-    Logger::instance()->reserveStdoutForIpc();
   qInstallMessageHandler(deskflow::gui::messages::messageHandler);
   qInfo("%s v%s", kAppName, kDisplayVersion);
 
@@ -166,7 +146,7 @@ int main(int argc, char *argv[])
     return 1;
   }
 
-  if (!parser.isSet(bridgeOption) && !checkMacAssistiveDevices()) {
+  if (!checkMacAssistiveDevices()) {
     return 1;
   }
 #endif
@@ -177,8 +157,6 @@ int main(int argc, char *argv[])
   }
 
   MainWindow mainWindow;
-  if (parser.isSet(bridgeOption))
-    return TauriBridge::run(app, mainWindow);
   mainWindow.open();
 
   return QApplication::exec();

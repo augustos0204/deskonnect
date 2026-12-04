@@ -22,14 +22,21 @@ def verify(bundle):
         env = {**os.environ, "XDG_CONFIG_HOME": directory, "XDG_STATE_HOME": directory,
                "XDG_RUNTIME_DIR": directory, "TMPDIR": directory}
         env.pop("DESKONNECT_BIN_DIR", None)
+        # Exercise startup and orderly shutdown of the native AppKit loop without
+        # starting a server, capturing input or touching a live session.
+        version = subprocess.run([str(executable_dir / "deskonnect-core"), "--version"], env=env,
+                                 capture_output=True, timeout=10, check=True)
+        assert b"deskonnect" in version.stdout.lower(), version.stdout
+        for name in ("QtWidgets.framework", "QtGui.framework"):
+            assert not (bundle / "Contents" / "Frameworks" / name).exists(), name
         log_path = root / "desktop.log"
         with log_path.open("wb") as log:
             process = subprocess.Popen([str(executable_dir / "deskonnect-desktop")], env=env, stdout=log, stderr=log)
             try:
                 deadline = time.monotonic() + 20
                 while process.poll() is None and time.monotonic() < deadline:
-                    # The frontend requests a snapshot on startup. Only its Qt child writes lastVersion.
-                    if "lastVersion=" in profile.read_text():
+                    # The native session logs this only after a request from the loaded webview.
+                    if b"delivered its first requested snapshot" in log_path.read_bytes():
                         print("Packaged webview and native controller initialized.")
                         return
                     time.sleep(0.1)

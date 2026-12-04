@@ -18,9 +18,19 @@ if (OSX_BUNDLE)
     set(_codesign_flags "")
   endif()
   if(BUILD_TAURI_UI)
-    # With Tauri as CFBundleExecutable, Qt must also inspect the native controller and core.
-    set(_bundle_bin "\${CMAKE_INSTALL_PREFIX}/${CMAKE_PROJECT_PROPER_NAME}.app/Contents/MacOS")
-    set(_extra_deploy_args "\"-executable=${_bundle_bin}/${CMAKE_PROJECT_PROPER_NAME}\" \"-executable=${_bundle_bin}/${CMAKE_PROJECT_NAME}-core\"")
+    set(_bundle_bin "\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}")
+    set(_extra_deploy_args "-no-plugins \"-executable=${_bundle_bin}/${CMAKE_PROJECT_NAME}-core\" \"-executable=${_bundle_bin}/libdeskonnect-session.dylib\"")
+    # AppKit and WebKit own the UI. Only TLS backends need plugin deployment.
+    foreach(plugin QTlsBackendOpenSSLPlugin QSecureTransportBackendPlugin QTlsBackendCertOnlyPlugin)
+      if(TARGET Qt6::${plugin})
+        get_target_property(kind Qt6::${plugin} QT_PLUGIN_TYPE)
+        set(directory "${CMAKE_PROJECT_PROPER_NAME}.app/Contents/PlugIns/${kind}")
+        install(CODE "file(REAL_PATH \"$<TARGET_FILE:Qt6::${plugin}>\" plugin_file)
+          file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${directory}\" TYPE FILE FILES \"\${plugin_file}\")")
+        string(APPEND _extra_deploy_args " \"-executable=\${CMAKE_INSTALL_PREFIX}/${directory}/$<TARGET_FILE_NAME:Qt6::${plugin}>\"")
+      endif()
+    endforeach()
+
   endif()
   install(CODE "execute_process(COMMAND
     ${DEPLOYQT}

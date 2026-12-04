@@ -43,7 +43,7 @@ class DaemonIpcClient;
 
 class MainWindow : public QMainWindow
 {
-  friend class TauriBridge;
+
   using ConnectionState = deskflow::core::ConnectionState;
   using CoreMode = Settings::CoreMode;
   using CoreProcess = deskflow::gui::CoreProcess;
@@ -115,6 +115,7 @@ private:
 
   void createMenuBar();
   void setupTrayIcon();
+  void syncSessionControls();
   void applyConfig();
   void setTrayIcon();
   void handleUnrecognisedClient(const QString &clientName);

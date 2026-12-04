@@ -74,16 +74,13 @@ endif()
 #Store all test that should be run post build in the property
 get_property(PROJECT_TESTS GLOBAL PROPERTY ${CMAKE_PROJECT_NAME}_tests)
 
-if(APPLE)
-  set(guiApp ${CMAKE_PROJECT_PROPER_NAME})
-else()
-  set(guiApp ${CMAKE_PROJECT_NAME})
-endif()
-
 option(SKIP_BUILD_TESTS "Skip build time test" OFF)
 
 if(NOT SKIP_BUILD_TESTS)
-  add_custom_target(run_tests ALL DEPENDS ${PROJECT_TESTS} ${guiApp})
+  add_custom_target(run_tests ALL DEPENDS ${PROJECT_TESTS} deskonnect-core)
+  if(BUILD_TAURI_UI)
+    add_dependencies(run_tests deskonnect-session)
+  endif()
   add_custom_command (
     TARGET run_tests
     POST_BUILD

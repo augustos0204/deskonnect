@@ -23,7 +23,7 @@ endif()
 
 #Project level options
 option(BUILD_INSTALLER "Build installer" ON)
-option(BUILD_TAURI_UI "Build the Tauri desktop interface alongside the Qt controller" OFF)
+option(BUILD_TAURI_UI "Build the Tauri desktop interface" ON)
 option(ENABLE_COVERAGE "Enable test coverage" OFF)
 if(UNIX)
   if(APPLE)
@@ -173,7 +173,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
 add_definitions(-DQT_NO_KEYWORDS)
 
 #Find and setup Qt
-find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS Core Widgets Network)
+find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS Core Network)
 if(UNIX AND NOT APPLE)
     find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS DBus)
 endif()
@@ -216,6 +216,10 @@ if(ENABLE_COVERAGE)
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fprofile-update=atomic")
 endif()
 
+if(NOT BUILD_TAURI_UI)
+  set(BUILD_OSX_BUNDLE OFF)
+endif()
+
 if(BUILD_OSX_BUNDLE AND APPLE_CODESIGN_DEV)
   include(cmake/MacCodesign.cmake)
 endif()
@@ -255,6 +259,6 @@ install(
   RENAME LICENSE_EXCEPTION
 )
 
-if(BUILD_INSTALLER)
+if(BUILD_INSTALLER AND BUILD_TAURI_UI)
     add_subdirectory(deploy)
 endif()

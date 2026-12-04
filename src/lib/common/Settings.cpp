@@ -66,6 +66,22 @@ void Settings::clearState()
   instance()->m_stateSettings->sync();
 }
 
+void Settings::resetProfile()
+{
+  // TLS credentials can be shared with a managed installation. Reset the desk
+  // and preferences without deleting or replacing keys, trust stores or external files.
+  const auto certificate = value(Security::Certificate);
+  const auto bits = value(Security::KeySize);
+  auto *self = instance();
+  self->m_settings->clear();
+  clearState();
+  self->m_settings->setValue(Security::Certificate, certificate);
+  self->m_settings->setValue(Security::KeySize, bits);
+  self->setupComputerName();
+  save(false);
+  self->m_settingsProxy->sync();
+}
+
 Settings::Settings(QObject *parent) : QObject(parent), m_settingsWatcher{new QFileSystemWatcher(this)}
 {
   QString fileToLoad;

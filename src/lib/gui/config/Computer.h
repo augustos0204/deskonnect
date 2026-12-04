@@ -13,9 +13,8 @@
 #include "common/KeyboardModifier.h"
 #include "common/QSettingsProxy.h"
 
-#include <QIcon>
+#include <QDataStream>
 #include <QList>
-#include <QPixmap>
 #include <QString>
 #include <QStringList>
 
@@ -28,6 +27,7 @@ class Computer : public ComputerConfig
   friend class ComputerSettingsDialog;
   friend class ComputerSetupModel;
   friend class ComputerSetupView;
+  friend class ServerConfig;
 
   friend QDataStream &operator<<(QDataStream &outStream, const Computer &computer)
   {
@@ -44,10 +44,6 @@ class Computer : public ComputerConfig
 public:
   explicit Computer(const QString &name = QString());
 
-  [[nodiscard]] const QPixmap &pixmap() const
-  {
-    return m_Pixmap;
-  }
   [[nodiscard]] const QString &name() const
   {
     return m_Name;
@@ -157,7 +153,6 @@ protected:
   }
 
 private:
-  QPixmap m_Pixmap = QIcon::fromTheme("video-display").pixmap(QSize(96, 96));
   QString m_Name = {};
   QStringList m_Aliases = {};
   QList<int> m_Modifiers = {0, 1, 2, 3, 4, 5, 6};

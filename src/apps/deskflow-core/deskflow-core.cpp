@@ -26,7 +26,10 @@
 #include "arch/win32/ArchMiscWindows.h"
 #endif
 
-#include <QApplication>
+#include <QCoreApplication>
+#ifdef Q_OS_MACOS
+#include "platform/OSXCocoaApp.h"
+#endif
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSharedMemory>
@@ -104,18 +107,14 @@ static int runDiscovery(int &argc, char **argv)
   return s_exitSuccess;
 }
 
-int main(int argc, char **argv)
+static int runCore(int argc, char **argv)
 {
-  // Discovery does not own the core IPC socket and also works without a graphical session.
-  if (argc > 1 && std::string_view(argv[1]) == "discover")
-    return runDiscovery(argc, argv);
-
 #if defined(Q_OS_WIN)
   ArchMiscWindows::setInstanceWin32(GetModuleHandle(nullptr));
 #endif
 
-  QApplication::setApplicationName(QStringLiteral("%1 Core").arg(kAppName));
-  QApplication app(argc, argv);
+  QCoreApplication::setApplicationName(QStringLiteral("%1 Core").arg(kAppName));
+  QCoreApplication app(argc, argv);
 
   Arch arch;
   arch.init();
@@ -172,10 +171,10 @@ int main(int argc, char **argv)
   ipcServer->listen();
 
   QThread coreThread;
-  QObject::connect(&coreThread, &QThread::finished, &app, &QApplication::quit);
+  QObject::connect(&coreThread, &QThread::finished, &app, &QCoreApplication::quit);
   coreApp->run(coreThread);
 
-  int exitCode = QApplication::exec();
+  int exitCode = QCoreApplication::exec();
   coreThread.wait();
 
   if (exitCode == s_exitSuccess) {
@@ -185,4 +184,15 @@ int main(int argc, char **argv)
 
   LOG_DEBUG("core exited, code: %d", exitCode);
   return exitCode;
+}
+
+int main(int argc, char **argv)
+{
+  if (argc > 1 && std::string_view(argv[1]) == "discover")
+    return runDiscovery(argc, argv);
+#ifdef Q_OS_MACOS
+  return runCocoaApp(argc, argv, runCore);
+#else
+  return runCore(argc, argv);
+#endif
 }

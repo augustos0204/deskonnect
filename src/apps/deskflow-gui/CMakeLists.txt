@@ -17,10 +17,7 @@ if(WIN32)
   set(platform_extra deskflow.rc)
 elseif(BUILD_OSX_BUNDLE)
   #setup our bundle plist file
-  set(BUNDLE_EXECUTABLE_NAME "${target}")
-  if(BUILD_TAURI_UI)
-    set(BUNDLE_EXECUTABLE_NAME "${CMAKE_PROJECT_NAME}-desktop")
-  endif()
+  set(BUNDLE_EXECUTABLE_NAME "${CMAKE_PROJECT_NAME}-desktop")
   set(BUNDLE_BUNDLE_NAME "${target}")
   set(BUNDLE_DISPLAY_NAME "${target}")
   set(BUNDLE_GUI_IDENTIFIER "${CMAKE_PROJECT_REV_FQDN}")
@@ -38,29 +35,13 @@ elseif(BUILD_OSX_BUNDLE)
   set_source_files_properties(${platform_extra} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
 endif()
 
-add_executable(${target} WIN32 MACOSX_BUNDLE
-  ${platform_extra}
-  ../res/deskflow.qrc
-  deskflow-gui.cpp
-)
-target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/tauri-ui/native/TauriBridge.cpp)
-target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/tauri-ui/native)
-
-if(BUILD_TAURI_UI AND BUILD_OSX_BUNDLE)
-  # Make the Qt icon engine's runtime framework visible to macdeployqt with split Qt installations.
-  find_package(Qt6Svg QUIET)
-  if(TARGET Qt6::Svg)
-    target_link_libraries(${target} Qt6::Svg)
-  endif()
+add_executable(${target} WIN32 MACOSX_BUNDLE ${platform_extra} desktop-launcher.cpp)
+set_target_properties(${target} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/lib")
+target_compile_definitions(${target} PRIVATE DESKONNECT_VERSION="${PROJECT_VERSION}")
+if(WIN32)
+  target_link_libraries(${target} shell32)
 endif()
-
-target_link_libraries(
-  ${target}
-  gui
-  common
-  Qt6::Core
-  Qt6::Widgets
-  Qt6::Network)
 
 install(
   TARGETS ${target}
@@ -70,9 +51,6 @@ install(
 )
 
 if(WIN32)
-  if(BUILD_TAURI_UI)
-    target_compile_definitions(${target} PRIVATE DESKONNECT_WINDOWS_TRAY)
-  endif()
   set_target_properties(${target} PROPERTIES LINK_FLAGS "/NODEFAULTLIB:LIBCMT")
 
   install(RUNTIME_DEPENDENCY_SET guiDeps
@@ -83,21 +61,6 @@ if(WIN32)
   )
 
   set(QT_DEPENDS_DIR ${CMAKE_BINARY_DIR}/qt-depends)
-
-  add_custom_command(
-    TARGET ${target} POST_BUILD
-    COMMAND ${DEPLOYQT}
-      --no-compiler-runtime
-      --no-system-d3d-compiler
-      --no-opengl-sw
-      --no-quick-import
-      --dir "${QT_DEPENDS_DIR}"
-      --plugindir "${QT_DEPENDS_DIR}/plugins"
-      $<TARGET_FILE:${target}>
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-      ${QT_DEPENDS_DIR}
-      $<TARGET_FILE_DIR:${target}>
-  )
 
   install(
     DIRECTORY ${QT_DEPENDS_DIR}/

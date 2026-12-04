@@ -704,6 +704,15 @@ void MainWindow::setupTrayIcon()
   m_trayIcon->show();
 }
 
+void MainWindow::syncSessionControls()
+{
+  QSignalBlocker client(ui->rbModeClient), server(ui->rbModeServer), host(ui->cbHostname);
+  ui->rbModeClient->setChecked(m_coreProcess.mode() == CoreMode::Client);
+  ui->rbModeServer->setChecked(m_coreProcess.mode() == CoreMode::Server);
+  ui->cbHostname->setEditText(Settings::value(Settings::Client::RemoteHost).toString());
+  updateModeControls();
+}
+
 void MainWindow::applyConfig()
 {
   if (Settings::value(Settings::Gui::ShowVersionInTitle).toBool()) {
@@ -727,7 +736,8 @@ void MainWindow::applyConfig()
     m_serverStartSuggestedIP = ip;
   }
 
-  coreModeToggled(true);
+  if (m_trayIconManagedByBridge) syncSessionControls();
+  else coreModeToggled(true);
 }
 
 void MainWindow::saveSettings() const
@@ -984,7 +994,7 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
     m_actionRestartCore->setVisible(true);
     m_actionStopCore->setEnabled(true);
 
-    if (state == Starting) {
+    if (state == Starting && !m_trayIconManagedByBridge) {
       saveSettings();
     }
 
@@ -1013,7 +1023,7 @@ void MainWindow::coreConnectionStateChanged(ConnectionState state)
     secureSocket(false);
   } else {
     if (m_coreProcess.mode() == CoreMode::Client) {
-      if (const auto host = ui->cbHostname->currentText(); !host.isEmpty()) {
+      if (const auto host = Settings::value(Settings::Client::RemoteHost).toString(); !host.isEmpty()) {
         QStringList recentHosts = Settings::value(Settings::Client::RecentRemoteHosts).toStringList();
         if (recentHosts.isEmpty() || recentHosts.first() != host) {
           recentHosts.removeAll(host);

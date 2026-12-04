@@ -91,7 +91,7 @@ elseif(APPLE)
     OSXClipboardUTF16Converter.cpp
     OSXClipboardUTF16Converter.h
     OSXCocoaApp.h
-    OSXCocoaApp.m
+    OSXCocoaApp.mm
     OSXComputer.h
     OSXComputer.mm
     OSXEventQueueBuffer.cpp
@@ -211,6 +211,10 @@ if(UNIX)
     if (HAVE_LP_SHORTCUTS)
       target_compile_definitions(platform PUBLIC HAVE_LIBPORTAL_SHORTCUTS)
     endif()
+    if(HAVE_LP_CLIPBOARD)
+      find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS Gui)
+      target_link_libraries(platform PRIVATE Qt6::Gui)
+    endif()
     target_include_directories(platform
       PUBLIC
         ${LIBEI_INCLUDE_DIRS}
@@ -223,7 +227,6 @@ if(UNIX)
         Qt6::DBus
         ${LIBXKBREGISTRY_LINK_LIBRARIES}
       PRIVATE
-        Qt6::Gui
         ${LIBXKBCOMMON_LINK_LIBRARIES}
         ${LIBEI_LINK_LIBRARIES} ${LIBPORTAL_LINK_LIBRARIES}
       )

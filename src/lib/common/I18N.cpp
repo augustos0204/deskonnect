@@ -162,6 +162,15 @@ void I18N::setLanguage(const QString &langName)
   Q_EMIT instance()->languageChanged(langName);
 }
 
+void I18N::restoreSystemLanguage()
+{
+  QTranslator system;
+  const auto loaded = system.load(QLocale(), kAppId, "_", instance()->m_appTrPath);
+  const auto name = loaded ? nativeTo639Name(system.translate("i18n", "LocalizedName")) : QString();
+  setLanguage(name.isEmpty() ? QStringLiteral("en") : name);
+  Settings::setValue(Settings::Core::Language, {});
+}
+
 void I18N::reDetectLanguages()
 {
   instance()->detectLanguages();

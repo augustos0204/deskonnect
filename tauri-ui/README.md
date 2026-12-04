@@ -24,9 +24,11 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TAURI_UI=ON
 cmake --build build --config Release --target deskonnect-desktop --parallel
 ```
 
-Inicie o executável `deskonnect-desktop` gerado ao lado dos executáveis Qt e core. Se usar o build via Cargo isoladamente, defina `DESKONNECT_BIN_DIR` como o diretório absoluto que contém os **dois executáveis compilados a partir deste checkout**. Em um bundle macOS, esse diretório é `Deskonnect.app/Contents/MacOS`. Em Windows, o serviço é instalado pelo instalador Deskonnect e a interface segue o modo de processo configurado.
+Inicie o executável `deskonnect-desktop` ao lado da biblioteca `deskonnect-session` e do `deskonnect-core`. Use o CMake para construir o desktop funcional. Em um bundle macOS, esse diretório é `Deskonnect.app/Contents/MacOS`. Em Windows, o serviço é instalado pelo instalador Deskonnect e a interface segue o modo de processo configurado.
 
 Por padrão, Buscar servidores escuta anúncios locais. A opção Incluir servidores salvos acrescenta a consulta aos destinos do perfil. Selecionar uma linha preenche endereço e porta. Conectar inicia a sessão com a política TLS do perfil. Os resultados da busca têm validade apenas para aquela consulta.
+
+O launcher aceita `-h`, `--help`, `-v`, `--version` e `--reset`. O último limpa o diretório do perfil Deskonnect, incluindo as credenciais ali armazenadas. A ação **Restaurar perfil** na interface preserva as credenciais TLS.
 
 ## Controles
 
@@ -36,18 +38,22 @@ Por padrão, Buscar servidores escuta anúncios locais. A opção Incluir servid
 | Conexão atual, clientes conectados e saída do core | Sessão e Atividade |
 | Topologia, regras de troca, nomes/aliases, hotkeys, ações e clipboard | Configuração → Configurar servidor |
 | Opções de entrada do cliente, rolagem e reconexão | Configuração → Configurar cliente |
-| Certificado, política TLS, plataforma, serviço Windows e logs | Configuração → Editar preferências |
-| Fingerprint local e confirmação de par desconhecido | Configuração → Ver fingerprint, e diálogo de confiança durante a conexão |
-| Exportação da configuração, ajuda e demais ações tradicionais | Configuração → Abrir controles ou Abrir ajuda |
-| Bandeja | O controlador nativo encaminha restaurar, minimizar e sair à janela Tauri |
+| Certificado, política TLS, interface e porta | Configuração → Configurar rede e TLS |
+| Idioma do controlador, comandos locais e serviço Windows | Configuração → Editar preferências |
+| Fingerprint local e confirmação de par desconhecido | Configuração → Ver fingerprint SHA-256 e painel de confiança na janela Tauri |
+| Seleção do perfil interno ou arquivo externo | Configuração → Escolher arquivo externo |
+| Exportação de links e atalhos no formato .conf | Configuração → Salvar em Downloads |
+| Diagnóstico e arquivo de log | Atividade → Configurar diagnóstico |
+| Restaurar perfil, renomear e remover computadores | Configuração → Gerenciar perfil, com a sessão parada |
+| Ajuda | Configuração → Abrir ajuda |
 
-As ações avançadas abrem os diálogos Qt existentes. O controlador pertence à janela Tauri e usa a mesma instância de `MainWindow` e `CoreProcess` para editar o perfil e controlar o processo. Abra uma interface Deskonnect por vez. Deskflow pode permanecer aberto e usa seu próprio perfil e core. O frontend e o controlador devem ser da mesma versão.
+Rede e TLS, regeneração de certificado, diagnóstico, idioma do controlador, prevenção de suspensão, comandos de entrada/saída e modo de serviço do Windows estão na webview. O editor de servidor em Tauri salva atalhos, ações, aliases, cantos, clipboard, protocolo e regras de troca no perfil interno. Em **Origem da configuração**, selecione um arquivo externo ou volte ao perfil interno. Enquanto o arquivo externo estiver ativo, o editor exibe o perfil interno salvo em modo de leitura. Uma edição concorrente exige recarregar o formulário. A consulta de identidade, os pedidos de confiança e admissão, a entrada do cliente, o aviso de serviço offline, a atividade e a ajuda contextual estão na webview. O Tauri carrega a biblioteca de sessão no próprio processo. Ela administra o perfil e o core, com um loop de eventos independente da janela. Abra uma interface Deskonnect por vez. Deskflow pode permanecer aberto e usa seu próprio perfil e core. O frontend e o controlador devem ser da mesma versão.
 
 ## Implementação e testes
 
 - `web/` contém as telas. A lista de servidores usa texto simples para nomes anunciados e preserva o escopo dos endereços IPv6.
-- `src-tauri/src/main.rs` expõe dois comandos locais. `discover` invoca a CLI e valida a resposta tipada. `control` envia ações enumeradas à ponte Qt pelos pipes do processo filho.
-- `native/TauriBridge.cpp` executa as ações no loop Qt e devolve eventos JSON por linha. A confirmação de certificados e a interação com o daemon usam os controles do Deskonnect.
+- `src-tauri/src/main.rs` expõe comandos locais para sessão, descoberta, atividade e ajuda. `discover` invoca a CLI e valida a resposta tipada. `control` envia ações enumeradas à biblioteca de sessão por uma interface C local.
+- `native/DesktopSession.cpp` executa as ações e devolve eventos JSON por callback. A confirmação de certificados e a interação com o daemon usam os controles do Deskonnect.
 - Para verificar o contrato Rust e a interação do usuário na webview, rode a partir da raiz:
 
 ```sh
@@ -65,6 +71,21 @@ cmake --install build --prefix "$PWD/build/local"
 python3 tauri-ui/tests/macos_bundle_smoke.py build/local/Deskonnect.app
 ```
 
+## Validação local de compatibilidade
+
+Para testar o instalador npm a partir da raiz do repositório, execute `npm run test:installer`. O teste gera o pacote, instala-o em um projeto temporário e executa a verificação pós-instalação. Também simula a ausência de dependências antes da compilação e remove um executável da cópia temporária para confirmar o diagnóstico. Para testar um tarball específico que inclua o comando `verify`, defina `DESKONNECT_TEST_PACKAGE` com o caminho do arquivo antes de executar o teste. No Windows, esse cenário usa `--no-service`.
+
+O GitHub Actions publica o pacote no npm. Execute os testes no ambiente da plataforma. Em Linux com Deskflow instalado, Xvfb, xauth, OpenSSL e as dependências do core, rode na raiz do repositório:
+
+```sh
+deskflow_core=$(command -v deskflow-core) || exit 1
+cmake --preset core -DSKIP_BUILD_TESTS=ON -DDESKFLOW_INTEROP_CORE="$deskflow_core"
+cmake --build build/core --parallel
+xvfb-run -a ctest --test-dir build/core/src/unittests --output-on-failure --no-tests=error
+```
+
+O teste `DeskflowInteropTest` alterna cliente e servidor nos protocolos Barrier e Synergy, com e sem TLS. Para homologar Wayland, verifique teclado, mouse e clipboard entre duas máquinas em uma sessão Wayland. No Windows, instale o MSI em um ambiente de teste local, confirme o serviço Deskonnect em execução e verifique a parada e o reinício pelo gerenciador de serviços.
+
 ## Minha mesa
 
 O servidor publica a disposição salva e os computadores conectados pela própria sessão. Com cliente e servidor Deskonnect atualizados, o cliente exibe esse mesmo mapa. Para mover uma tela, arraste-a até a borda livre de outra. O servidor pode fazer isso diretamente.
@@ -74,6 +95,8 @@ Para editar pelo cliente, habilite TLS com verificação de certificados dos cli
 Com a permissão ativa, cada arraste atualiza as bordas no core em execução. O mapa muda após a confirmação do core, mantendo a sessão de teclado e mouse. Se duas pessoas moverem telas a partir da mesma revisão, quem recebeu a recusa pode repetir no mapa atualizado.
 
 Com servidor Deskflow, o cliente identifica a conexão e a disposição continua sob controle do servidor. Clientes Deskflow continuam usando o compartilhamento tradicional com um servidor Deskonnect. Configurações externas devem ser editadas no arquivo de origem.
+
+Em **ⓘ → Posição da tela**, escolha uma borda livre e acione **Mover tela** para reposicionar pelo teclado. A bandeja oferece **Mostrar** e **Sair**. Com a sessão parada, a preferência **Recolher à bandeja ao fechar** controla o fechamento da janela principal.
 
 Cada monitor mostra o nome configurado e um ícone do sistema informado pela máquina. Abra **ⓘ** para consultar hostname, usuário compartilhado e duração da sessão quando disponíveis. Em **Configuração**, cada pessoa pode habilitar ou desabilitar **Compartilhar meu nome de usuário no mapa**. Essa opção começa desativada. Pares que não informam o sistema recebem um ícone genérico.
 

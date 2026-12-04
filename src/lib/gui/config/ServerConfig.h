@@ -15,6 +15,7 @@
 
 #include <QList>
 
+class QJsonObject;
 class QTextStream;
 class QSettings;
 class QString;
@@ -45,6 +46,9 @@ public:
     return m_Hotkeys;
   }
 
+  QJsonObject editorOptions() const;
+  QString applyEditorOptions(const QJsonObject &options);
+  QString changeComputer(const QString &name, const QString &replacement, bool remove);
   bool save(const QString &fileName) const;
   bool computerExists(const QString &computerName) const;
   void save(QIODevice &file) const;

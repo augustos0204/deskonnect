@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QObject>
+#include <atomic>
 #include <cstdio>
 
 namespace deskflow::gui {
@@ -35,7 +36,7 @@ private:
   explicit Logger();
   ~Logger() override;
   void settingChanged(const QString &key);
-  bool m_guiDebug = false;
+  std::atomic_bool m_guiDebug = false;
   FILE *m_infoStream = stdout;
 };
 

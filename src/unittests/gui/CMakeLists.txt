@@ -14,13 +14,8 @@ create_test(
 if(UNIX AND BUILD_TAURI_UI)
   find_package(Python3 QUIET COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
-    if(APPLE)
-      set(bridge_app ${CMAKE_PROJECT_PROPER_NAME})
-    else()
-      set(bridge_app ${CMAKE_PROJECT_NAME})
-    endif()
-    add_test(NAME DiscoveryDesktopBridgeTest COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/discovery_bridge_test.py" "$<TARGET_FILE:${bridge_app}>")
-    set_tests_properties(DiscoveryDesktopBridgeTest PROPERTIES TIMEOUT 20)
+    add_test(NAME DiscoveryDesktopSessionTest COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/desktop_session_test.py" "$<TARGET_FILE:deskonnect-session>")
+    set_tests_properties(DiscoveryDesktopSessionTest PROPERTIES TIMEOUT 20)
   endif()
 endif()

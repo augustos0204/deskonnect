@@ -6,15 +6,5 @@
 
 #pragma once
 
-#import <CoreFoundation/CoreFoundation.h>
-
-#if defined(__cplusplus)
-extern "C"
-{
-#endif
-  void runCocoaApp();
-  void stopCocoaLoop();
-
-#if defined(__cplusplus)
-}
-#endif
+// Keep AppKit on the main thread while the command owns its IPC event loop.
+int runCocoaApp(int argc, char **argv, int (*command)(int, char **));

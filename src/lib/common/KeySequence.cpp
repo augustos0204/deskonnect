@@ -221,3 +221,46 @@ QString KeySequence::keyToString(int key)
   // give up, deskflow probably won't handle this
   return "";
 }
+
+QString KeySequence::editorText() const
+{
+  auto text = toString();
+  if (isMouseButton()) text.insert(text.size() - 1, "Mouse");
+  return text;
+}
+
+KeySequence KeySequence::fromEditorText(const QString &text)
+{
+  const auto parts = text.trimmed().split('+');
+  KeySequence result;
+  if (parts.size() > 4) return {};
+  for (const auto &part : parts.sliced(0, parts.size() - 1)) {
+    const auto token = part.trimmed().toLower();
+    int modifier = 0;
+    if (token == "control" || token == "ctrl") modifier = Qt::ControlModifier;
+    else if (token == "alt") modifier = Qt::AltModifier;
+    else if (token == "shift") modifier = Qt::ShiftModifier;
+    else if (token == "meta") modifier = Qt::MetaModifier;
+    if (!modifier || (result.m_Modifiers & modifier)) return {};
+    result.m_Modifiers |= modifier;
+    result.m_Sequence.append(modifier);
+  }
+  const auto key = parts.last().trimmed();
+  int code = 0;
+  for (const auto &entry : keyname) {
+    if (entry.name && key.compare(QLatin1String(entry.name), Qt::CaseInsensitive) == 0) code = entry.key;
+  }
+  if (!code && key.startsWith("Mouse", Qt::CaseInsensitive) && key.size() == 6) {
+    const int button = key.back().digitValue();
+    if (button >= 1 && button <= 4) code = 1 << (button - 1);
+  } else if (!code && key.startsWith('F', Qt::CaseInsensitive)) {
+    bool ok;
+    const int number = key.mid(1).toInt(&ok);
+    if (ok && number >= 1 && number <= 35) code = Qt::Key_F1 + number - 1;
+  }
+  if (!code && key.size() == 1 && key.front().isLetterOrNumber()) code = key.front().toUpper().unicode();
+  if (!code) return {};
+  result.m_Sequence.append(code);
+  result.setValid(true);
+  return result;
+}

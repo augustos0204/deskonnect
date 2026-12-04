@@ -11,8 +11,7 @@
 #include "common/Hotkey.h"
 #include "common/Settings.h"
 
-#include <QAbstractButton>
-#include <QPushButton>
+#include <QRegularExpression>
 #include <QPoint>
 #include <QSet>
 #include <QSaveFile>
@@ -262,6 +261,88 @@ void ServerConfig::addClient(const QString &clientName)
   }
 
   m_computers.addComputerByPriority(Computer(clientName));
+}
+
+QString ServerConfig::changeComputer(const QString &name, const QString &replacement, bool remove)
+{
+  if (!Settings::isWritable() || useExternalConfig()) return QObject::tr("O perfil interno precisa permitir edição.");
+  const bool local = name == getServerName();
+  int index = -1;
+  if (name.isEmpty() || (!findComputerName(name, index) && !local)) return QObject::tr("Computador desconhecido.");
+  if (remove && local) return QObject::tr("O computador local precisa permanecer na mesa.");
+  if (!remove) {
+    static const QRegularExpression valid(R"(^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$)");
+    if (replacement.size() > 253 || !valid.match(replacement).hasMatch() ||
+        (local && (!replacement.front().isLetterOrNumber() || !replacement.back().isLetterOrNumber())))
+      return QObject::tr("Informe um nome de computador válido.");
+    if (name == replacement) return {};
+    if (replacement.compare(getServerName(), Qt::CaseInsensitive) == 0 && !local)
+      return QObject::tr("Este nome já está em uso.");
+    for (const auto &pc : std::as_const(m_computers)) {
+      if ((pc.name() != name && pc.name().compare(replacement, Qt::CaseInsensitive) == 0) ||
+          pc.aliases().contains(replacement, Qt::CaseInsensitive)) return QObject::tr("Este nome ou alias já está em uso.");
+    }
+  }
+  if (remove) {
+    QSet<int> remaining;
+    for (int i = 0; i < m_computers.size(); ++i)
+      if (i != index && !m_computers.at(i).isNull()) remaining.insert(i);
+    if (!remaining.isEmpty()) {
+      QList<int> connected{*remaining.begin()};
+      remaining.remove(connected.first());
+      for (int i = 0; i < connected.size(); ++i) {
+        for (const auto &d : neighbourDirs) {
+          const int next = adjacentComputerIndex(connected.at(i), d.x, d.y);
+          if (remaining.remove(next)) connected.append(next);
+        }
+      }
+      if (!remaining.isEmpty()) return QObject::tr("Reposicione as telas antes de remover para que continuem ligadas.");
+    }
+  }
+  QStringList affected{name};
+  if (remove && index >= 0) affected.append(m_computers.at(index).aliases());
+  for (int h = m_Hotkeys.size() - 1; h >= 0; --h) {
+    auto &hk = m_Hotkeys[h];
+    for (int a = hk.actions().size() - 1; a >= 0; --a) {
+      auto &action = hk.actionAt(a);
+      if (affected.contains(action.switchComputerName(), Qt::CaseInsensitive)) {
+        if (remove && action.type() == int(Action::Type::switchToComputer)) {
+          hk.removeActionAt(a);
+          continue;
+        }
+        action.setSwitchComputerName(remove ? QString() : replacement);
+      }
+      bool removedTarget = false;
+      const auto originalTargets = action.typeComputerNames();
+      for (const auto &target : originalTargets) {
+        if (!affected.contains(target, Qt::CaseInsensitive)) continue;
+        action.removeComputer(target);
+        if (!remove) action.addComputer(replacement);
+        removedTarget = true;
+      }
+      if (removedTarget && action.haveComputers() && action.typeComputerNames().isEmpty()) hk.removeActionAt(a);
+    }
+    if (hk.actions().isEmpty()) m_Hotkeys.removeAt(h);
+  }
+  auto &ini = settings().get();
+  const auto oldGroup = QStringLiteral("computer_") + name;
+  // Preserve per-computer and future settings which the map model does not own.
+  ini.beginGroup(oldGroup);
+  QVariantMap values;
+  for (const auto &key : ini.allKeys()) values.insert(key, ini.value(key));
+  ini.endGroup();
+  ini.remove(oldGroup);
+  if (!remove) {
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+      ini.setValue("computer_" + replacement + "/" + it.key(), it.value());
+    if (index >= 0) m_computers[index].setName(replacement);
+    if (local) Settings::setValue(Settings::Core::ComputerName, replacement);
+  } else {
+    m_computers[index] = Computer();
+  }
+  commit();
+  Settings::save(false);
+  return {};
 }
 
 QString ServerConfig::moveComputer(const QString &source, const QString &anchor, const QString &side)

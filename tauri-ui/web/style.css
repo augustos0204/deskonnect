@@ -118,3 +118,19 @@ ul,ol { padding: 0; margin: 0; list-style: none; }
 #approval { margin-block: 12px; padding: 12px; border-left: 3px solid var(--accent); background: var(--panel); }
 #approval p { margin-bottom: 8px; }
 #moveStatus:not(:empty) { margin-bottom: 12px; }
+
+#invitation { padding: 14px; margin-bottom: 14px; border: 1px solid var(--accent); border-radius: 8px; }
+#inviteIdentity, #fingerprint { display: block; overflow-wrap: anywhere; margin-block: 8px; }
+
+#inputOptions fieldset { border: 0; padding: 0; }
+#inputOptions label { display: block; margin-block: 6px; }
+
+#helpText { white-space: pre-wrap; overflow-wrap: anywhere; }
+body.activity-window { display: block; overflow: auto; }
+#serverEditor { width:min(44rem, 90vw); max-height:85vh; overflow:auto; color:inherit; background:#192429; border:1px solid #476368; border-radius:12px; }
+#serverEditor::backdrop { background:#080e11bb; }
+#serverEditor fieldset { min-width:0; border:1px solid #374a50; padding:.8rem; margin:.65rem 0; }
+#serverEditor #serverFields { border:0; padding:0; }
+#serverEditor label { display:block; margin:.5rem 0; }
+#serverEditor input:not([type=checkbox]), #serverEditor select { max-width:100%; }
+#serverEditor footer { display:flex; gap:.5rem; flex-wrap:wrap; }

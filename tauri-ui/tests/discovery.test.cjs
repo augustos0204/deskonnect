@@ -21,6 +21,7 @@ async function desktop(discover) {
     }},
     event: {listen: async (name, listener) => { callbacks[name] = listener; }}
   };
+  page.window.eval(web("server-editor.js"));
   page.window.eval(web("app.js"));
   await tick();
   return {page, doc:page.window.document, calls, callbacks, profile};
@@ -266,4 +267,180 @@ test("o encaixe exclui células ocupadas, ilhas e movimentos que excedem os limi
   assert.equal(slots.length,0); // Only the current position joins both ends.
   const endSlots = page.window.validSlots(pieces[2],pieces,{columns:2,rows:2});
   assert.deepEqual([...endSlots].map(s => s.side).sort(),["down","down","up","up"]);
+});
+
+test("a decisão de confiança usa somente o pedido exibido e distingue admissão de certificado", async t => {
+  const {page, doc, callbacks, calls, profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const show = invitation => callbacks["desktop-update"]({payload:{type:"state",value:{...profile,invitation}}});
+  show({id:"cert-1",kind:"certificate",identity:"AB:CD"});
+  assert.equal(doc.querySelector("#inviteIdentity").textContent,"AB:CD");
+  doc.querySelector("#allowInvite").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)),{action:"decideInvitation",id:"cert-1",accept:true});
+  show({id:"pc-2",kind:"computer",identity:"Atlas"});
+  assert.match(doc.querySelector("#inviteTitle").textContent,/Adicionar computador/);
+  doc.querySelector("#denyInvite").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)),{action:"decideInvitation",id:"pc-2",accept:false});
+  show({});
+  assert.ok(doc.querySelector("#invitation").hidden);
+});
+
+test("avisos do serviço e do teclado preservam a escolha do usuário e o perfil somente leitura", async t => {
+  const {page, doc, callbacks, calls, profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const show = state => callbacks["desktop-update"]({payload:{type:"state",value:{...profile,...state}}});
+  show({daemonOffline:true,missingLayouts:"<fr-CA>",writable:false});
+  assert.equal(doc.getElementById("missingLayouts").textContent, "<fr-CA>");
+  assert.ok(doc.getElementById("ignoreLayouts").disabled);
+  doc.getElementById("dismissLayouts").click();
+  assert.equal(calls.at(-1).args.request.remember, false);
+  doc.querySelector('[data-daemon="retry"]').click();
+  assert.equal(calls.at(-1).args.request.choice, "retry");
+  show({daemonOffline:false,missingLayouts:"fr-CA",writable:true});
+  doc.getElementById("ignoreLayouts").click();
+  assert.equal(calls.at(-1).args.request.remember, true);
+  show({});
+  assert.ok(doc.getElementById("layoutsNotice").hidden);
+  assert.ok(doc.getElementById("daemonNotice").hidden);
+});
+
+test("a janela de atividade recebe o histórico e acompanha novas linhas e a limpeza", () => {
+  const page = new JSDOM(web("activity.html"), {runScripts:"outside-only"});
+  try {
+    let channel;
+    page.window.BroadcastChannel = class {
+      constructor(name) { assert.equal(name, "deskonnect-activity"); channel = this; }
+      postMessage(value) { assert.equal(value, "snapshot"); }
+    };
+    page.window.eval(web("activity.js"));
+    const {document} = page.window;
+    channel.onmessage({data:{lines:["primeira"]}});
+    channel.onmessage({data:{line:"<segunda>"}});
+    assert.deepEqual([...document.querySelectorAll("#logs li")].map(row => row.textContent), ["<segunda>","primeira"]);
+    channel.onmessage({data:{lines:[]}});
+    assert.equal(document.querySelector("#logs").childElementCount, 0);
+    assert.equal(document.querySelector("#logEmpty").hidden, false);
+  } finally {
+    page.window.close();
+  }
+});
+
+test("editor do servidor mantém o rascunho, valida a revisão e respeita arquivo externo", async t => {
+  const {page,doc,calls,callbacks,profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const dialog = doc.querySelector("#serverEditor");
+  dialog.showModal = () => { dialog.open = true; };
+  const serverOptions = {options:{"server/protocol":"barrier","server/heartbeat":5000,"server/clipboardSize":3,"server/switchDelay":250,"server/switchDoubleTap":250},
+    aliases:{Atlas:["original"]}, corners:{Atlas:{size:0,blocked:[false,false,false,false]}}, keyboards:{Atlas:{modifiers:[0,1,2,3,4,5],fixes:[false,false,false,false],weakFocus:false}}, shortcuts:[]};
+  const show = (editorRevision, extra = {}) => callbacks["desktop-update"]({payload:{type:"state",value:{
+    ...profile,writable:true,serverOptions,editorRevision,...extra}}});
+  show("first");
+  doc.querySelector("[data-server-editor]").click();
+  const alias = doc.querySelector("#serverAliases input");
+  alias.value = "lab, office";
+  alias.dispatchEvent(new page.window.Event("input", {bubbles:true}));
+  doc.querySelector("#addShortcut").click();
+  const key = doc.querySelector("#serverShortcuts input");
+  key.value = "Control+F1";
+  key.dispatchEvent(new page.window.Event("input",{bubbles:true}));
+  show("second");
+  assert.equal(alias.value, "lab, office");
+  doc.querySelector("#serverRules").dispatchEvent(new page.window.Event("submit", {cancelable:true}));
+  const saved = calls.at(-1).args.request;
+  assert.equal(saved.action,"saveServerOptions");
+  assert.equal(saved.revision,"first");
+  assert.deepEqual([...saved.options.aliases.Atlas],["lab","office"]);
+  assert.equal(saved.options.shortcuts[0].actions[0].type,5);
+  callbacks["desktop-update"]({payload:{type:"serverEditorError",value:"Recarregue o perfil."}});
+  assert.equal(doc.querySelector("#serverEditorMessage").textContent,"Recarregue o perfil.");
+  assert.equal(key.value,"Control+F1");
+  show("second",{externalConfig:true});
+  assert.ok(doc.querySelector("#saveServer").disabled);
+});
+
+test("preferências locais preservam os campos do perfil e enviam apenas as opções da plataforma", async t => {
+  const {page,doc,callbacks,calls,profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const application = {language:"en","core/preventSleep":false,"core/enterCommand":"","core/exitCommand":"",
+    "core/enableEnterCommand":false,"core/enableExitCommand":false};
+  const show = extra => callbacks["desktop-update"]({payload:{type:"state",value:{
+    ...profile,writable:true,application,languages:{en:"English"},...extra}}});
+  show({});
+  assert.equal(doc.getElementById("windowsServiceOptions").hidden,true);
+  const form = doc.getElementById("application");
+  const field = form.elements.namedItem("core/preventSleep");
+  field.click();
+  show({});
+  assert.equal(field.checked,true);
+  form.dispatchEvent(new page.window.Event("submit",{cancelable:true}));
+  const request = calls.at(-1).args.request;
+  assert.equal(request.action,"saveApplication");
+  assert.equal(request.options["core/preventSleep"],true);
+  assert.equal(request.original["core/preventSleep"],false);
+  assert.ok(!Object.hasOwn(request.options,"service"));
+  callbacks["desktop-update"]({payload:{type:"applicationError",value:"Perfil ocupado."}});
+  assert.equal(doc.getElementById("applicationMessage").textContent,"Perfil ocupado.");
+  doc.getElementById("resetApplication").click();
+  show({application:{...application,service:true,elevate:false}});
+  assert.equal(doc.getElementById("windowsServiceOptions").hidden,false);
+});
+
+test("perfil confirma remoção e restauração, protege o computador local e envia as revisões", async t => {
+  const {page, doc, calls, callbacks, profile} = await desktop();
+  t.after(() => page.window.close());
+  const state = {...profile, writable:true, revision:"map", editorRevision:"rules", screens:[{name:"Remote"}]};
+  const publish = () => callbacks["desktop-update"]({payload:{type:"state",value:state}});
+  publish();
+  const el = id => doc.getElementById(id);
+  assert.equal(el("removeComputer").disabled, true);
+  el("profileComputer").value = "Remote";
+  el("profileComputer").dispatchEvent(new page.window.Event("change"));
+  el("profileName").value = "Office";
+  el("profileName").dispatchEvent(new page.window.Event("input"));
+  el("renameComputer").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)),
+    {action:"renameComputer",revision:"map",editor:"rules",name:"Remote",replacement:"Office"});
+  page.window.confirm = () => false;
+  el("removeComputer").click();
+  assert.equal(calls.at(-1).args.request.action, "renameComputer");
+  page.window.confirm = () => true;
+  el("removeComputer").click();
+  assert.equal(calls.at(-1).args.request.action, "removeComputer");
+  el("resetProfile").click();
+  assert.equal(calls.at(-1).args.request.action, "resetProfile");
+  state.externalConfig = true;
+  publish();
+  assert.equal(el("renameComputer").disabled, true);
+  state.process = "Started";
+  publish();
+  assert.equal(el("profileControls").disabled, true);
+});
+
+test("reposiciona pelo formulário acessível e devolve o foco ao monitor", async t => {
+  const {page, doc, callbacks, calls, profile} = await desktop();
+  t.after(() => page.window.close());
+  const update = value => callbacks["desktop-update"]({payload:{type:"state",value}});
+  const screens = [{name:"Studio", local:true, column:0, row:0}, {name:"Lab", column:1, row:0}];
+  const state = {...profile, mode:"server", revision:"r1", screens};
+  update(state);
+  doc.querySelectorAll(".machine-info")[1].click();
+  const form = doc.getElementById("moveMachine");
+  assert.equal(form.hidden, false);
+  const position = doc.getElementById("movePosition");
+  position.selectedIndex = [...position.options].findIndex(item => JSON.parse(item.value).side === "down");
+  form.requestSubmit();
+  const move = calls.at(-1).args.request;
+  assert.equal(move.source, "Lab");
+  assert.equal(move.anchor, "Studio");
+  assert.equal(move.side, "down");
+  assert.equal(move.revision, "r1");
+  update({...state, revision:"r2", screens:[screens[0], {...screens[1], column:0, row:1}]});
+  callbacks["desktop-update"]({payload:{type:"moveResult",value:"Aplicada"}});
+  await tick();
+  assert.equal(doc.activeElement.getAttribute("aria-label"), "Detalhes de Lab");
+  update({...state, revision:"r3"});
+  assert.equal(doc.activeElement.getAttribute("aria-label"), "Detalhes de Lab");
+  update({...state, externalConfig:true});
+  doc.querySelector(".machine-info").click();
+  assert.equal(form.hidden, true);
 });

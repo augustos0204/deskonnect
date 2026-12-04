@@ -12,13 +12,24 @@ else()
   set(gui_app ${CMAKE_PROJECT_NAME})
 endif()
 
+add_library(deskonnect-session SHARED native/DesktopSession.cpp)
+target_link_libraries(deskonnect-session PRIVATE gui)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_libraries(deskonnect-session PRIVATE Qt6::DBus)
+endif()
+if(APPLE)
+  set_target_properties(deskonnect-session PROPERTIES INSTALL_RPATH "@loader_path/../Frameworks")
+endif()
+install(TARGETS deskonnect-session LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}" RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
 # Let Cargo track incremental Rust, capability and embedded web asset dependencies.
 add_custom_target(deskonnect-desktop ALL
-  COMMAND "${CARGO_EXECUTABLE}" build --locked --manifest-path "${manifest}"
+  COMMAND "${CMAKE_COMMAND}" -E env "DESKONNECT_SESSION_LIB_DIR=$<TARGET_LINKER_FILE_DIR:deskonnect-session>" "${CARGO_EXECUTABLE}" build --locked --manifest-path "${manifest}"
           --target-dir "${cargo_dir}" "$<$<NOT:$<CONFIG:Debug>>:--release>"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
           "${cargo_dir}/${profile}/${executable}" "$<TARGET_FILE_DIR:${gui_app}>/${executable}"
-  DEPENDS ${gui_app} deskonnect-core docs app_translations
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:deskonnect-session>" "$<TARGET_FILE_DIR:${gui_app}>"
+  DEPENDS deskonnect-session ${gui_app} deskonnect-core docs app_translations
   COMMAND_EXPAND_LISTS
   USES_TERMINAL
   VERBATIM
@@ -29,5 +40,11 @@ if(BUILD_OSX_BUNDLE AND APPLE_CODESIGN_DEV)
 endif()
 if(WIN32)
   add_dependencies(deskonnect-desktop deskonnect-daemon)
+  add_custom_command(TARGET deskonnect-desktop POST_BUILD
+    COMMAND "${DEPLOYQT}" --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw --no-quick-import
+      --dir "${CMAKE_BINARY_DIR}/qt-depends" --plugindir "${CMAKE_BINARY_DIR}/qt-depends/plugins"
+      "$<TARGET_FILE:deskonnect-core>" "$<TARGET_FILE:deskonnect-session>" "$<TARGET_FILE:deskonnect-daemon>"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${CMAKE_BINARY_DIR}/qt-depends" "$<TARGET_FILE_DIR:${gui_app}>"
+    VERBATIM)
 endif()
 install(PROGRAMS "${cargo_dir}/${profile}/${executable}" DESTINATION "${CMAKE_INSTALL_BINDIR}")

@@ -17,6 +17,8 @@ class KeySequence
 public:
   KeySequence() = default;
 
+  QString editorText() const;
+  static KeySequence fromEditorText(const QString &text);
   QString toString() const;
   bool appendKey(int key, int modifiers);
   bool appendMouseButton(int button);

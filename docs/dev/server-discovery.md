@@ -29,6 +29,6 @@ Add `--known` to include previously configured destinations. Add `--settings <pa
 
 ## Verification
 
-With tests enabled, build the project and run `ctest --test-dir build/src/unittests -R Discovery --output-on-failure`. The parser tests validate the announcement boundary. The CLI integration tests use temporary profiles and local TCP fixtures, including fragmented greetings and TLS trust decisions. The UI and its native bridge consume the same discovery contract.
+With tests enabled, build the project and run `ctest --test-dir build/src/unittests -R Discovery --output-on-failure`. The parser tests validate the announcement boundary. The CLI integration tests use temporary profiles and local TCP fixtures, including fragmented greetings and TLS trust decisions. The UI and its native session library consume the same discovery contract.
 
 The optional `product` field identifies the advertised application (`deskonnect` or `deskflow`). Deskonnect includes it in multicast announcements. Readers ignore other product values. Legacy greetings identify only the protocol family. Product metadata carries no TLS trust.

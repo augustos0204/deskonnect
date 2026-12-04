@@ -38,6 +38,12 @@ QString Action::text() const
     text.append(m_commandTemplate.arg(commandArgs));
   } break;
 
+  case mouseDown:
+  case mouseUp:
+  case mousebutton:
+    text.append(m_commandTemplate.arg(keySequence().toString()));
+    break;
+
   case Type::switchToComputer:
     text.append(m_commandTemplate.arg(m_switchComputerName));
     break;

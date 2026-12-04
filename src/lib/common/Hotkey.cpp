@@ -74,15 +74,11 @@ QTextStream &operator<<(QTextStream &outStream, const Hotkey &hotkey)
   if (hotkey.actions().size() == 0)
     return outStream;
 
-  QString outText = QStringLiteral("\t%1 = ").arg(hotkey.text());
-  for (int i = 0; i < hotkey.actions().size(); i++) {
-    outText.append(hotkey.actions().at(i).text());
-    if (i != hotkey.actions().size() - 1) {
-      outText.append(QStringLiteral(", "));
-    }
-  }
-  outText.append(QStringLiteral("\n"));
-
-  outStream << outText;
-  return outStream;
+  QStringList pressed, released;
+  for (const auto &action : hotkey.actions())
+    (action.activeOnRelease() ? released : pressed).append(action.text());
+  outStream << "\t" << hotkey.text() << " = " << pressed.join(", ");
+  if (!released.isEmpty())
+    outStream << ";" << released.join(", ");
+  return outStream << "\n";
 }

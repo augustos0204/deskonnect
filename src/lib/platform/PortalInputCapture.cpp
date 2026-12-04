@@ -31,7 +31,6 @@
 #include <QByteArrayList>
 #include <QDataStream>
 #include <QFile>
-#include <QImage>
 #include <QtEndian>
 
 namespace deskflow {

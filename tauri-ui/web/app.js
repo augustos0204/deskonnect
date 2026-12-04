@@ -43,7 +43,7 @@ function controls() {
   for (const button of document.querySelectorAll("[data-action]")) button.disabled = !ready;
   for (const button of $("servers").querySelectorAll("button")) button.disabled = active || submitting;
 }
-let drag, waitingId, waitingForMove, waitTimer;
+let drag, waitingId, waitingForMove, waitTimer, keyboardMoveName;
 function finishMove(message) {
   clearTimeout(waitTimer);
   clearPreview();
@@ -51,6 +51,11 @@ function finishMove(message) {
   waitingForMove = false;
   $("requestManager").disabled = false;
   $("moveStatus").textContent = message;
+  if (keyboardMoveName) {
+    const name = keyboardMoveName;
+    keyboardMoveName = null;
+    queueMicrotask(() => deskModel?.nodes.get(name)?.querySelector("button")?.focus());
+  }
 }
 const desk = document.querySelector(".desk");
 const map = $("screens");
@@ -230,15 +235,18 @@ desk.addEventListener("drop", async event => {
   if (!drag || waitingId) return;
   preview(event);
   if (!selectedSlot) return;
-  const request = {action:"moveScreen", id:crypto.randomUUID(), source:drag.source, revision:deskModel.revision,
-    anchor:selectedSlot.anchor, side:selectedSlot.side};
+  await moveScreen(drag.source, selectedSlot);
+});
+async function moveScreen(source, {anchor,side}) {
+  if (waitingId) return;
+  const request = {action:"moveScreen", id:crypto.randomUUID(), source, revision:deskModel.revision, anchor, side};
   drag = null;
   waitingId = request.id;
   waitingForMove = true;
   $("moveStatus").textContent = deskModel.remote ? "Aguardando confirmação do servidor…" : "Aplicando disposição…";
   waitTimer = setTimeout(() => finishMove("Confirmação não recebida. Confira a mesa antes de repetir."), 65000);
   try { await invoke("control", {request}); } catch (error) { finishMove(String(error)); }
-});
+}
 function enableMove(screen, piece) {
   screen.draggable = true;
   screen.addEventListener("dragstart", event => {
@@ -255,7 +263,7 @@ function enableMove(screen, piece) {
 
 const glyphs = {
   windows:'<path fill="currentColor" d="M2 4l9-1v8H2zm11-1.3L22 1v10h-9zM2 13h9v8l-9-1zm11 0h9v10l-9-1.6z"/>',
-  macos:'<rect x="2" y="3" width="20" height="18" rx="4"/><path d="M13 3l-3 11h4v7M7 8v2m10-2v2M7 15q5 4 10 0"/>',
+  macos:'<path fill="currentColor" stroke="none" d="M16.9 1c.2 1.4-.4 2.8-1.3 3.8-.9 1-2.1 1.6-3.4 1.5-.1-1.3.5-2.7 1.4-3.6.8-.9 2.1-1.6 3.3-1.7zM20.5 8.4c-1.4.9-2.3 2.2-2.3 3.8 0 2 1.2 3.5 3 4.3-.5 1.6-1.3 3-2.3 4.4-.9 1.2-1.8 2.2-3.2 2.2-1.3 0-1.9-.8-3.5-.8s-2.3.8-3.5.8c-1.3 0-2.3-1.2-3.2-2.5-1.9-2.6-3.4-6.9-2.1-10.2.8-2.2 2.6-3.7 4.9-3.8 1.5-.1 2.8.9 3.8.9 1 0 2.5-1.1 4.3-1 1.6.1 3 .7 4.1 1.9z"/>',
   linux:'<path d="M5 18c0-4 3-6 3-10a4 4 0 018 0c0 4 3 6 3 10M4 20l4-3 2 4zm16 0l-4-3-2 4zM10 10l2 2 2-2z"/><path d="M10 7v1m4-1v1"/>',
   freebsd:'<path d="M4 3l6 3a8 8 0 015 0l6-4-1 8a8 8 0 11-15 1z"/>',
   unknown:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/>'
@@ -273,6 +281,15 @@ function renderDetails() {
   const piece = deskModel?.pieces.find(p => p.name === detailName);
   $("machinePanel").hidden = !piece;
   if (!piece) { detailName = null; return; }
+  const slots = deskModel.editable ? validSlots(piece, deskModel.pieces, deskModel.bounds) : [];
+  const positions = $("movePosition");
+  const labels = {left:"À esquerda de ", right:"À direita de ", up:"Acima de ", down:"Abaixo de "};
+  const signature = JSON.stringify(slots);
+  if (positions.dataset.slots !== signature) {
+    positions.replaceChildren(...slots.map(slot => new Option(labels[slot.side] + slot.anchor, JSON.stringify(slot))));
+    positions.dataset.slots = signature;
+  }
+  $("moveMachine").hidden = !slots.length;
   const info = deskModel.info(piece);
   $("machineName").textContent = piece.name;
   const isHost = piece.primary || (piece.local && !deskModel.remote && lastProfile.mode === "server");
@@ -297,6 +314,14 @@ function closeDetails() {
   const button = deskModel?.nodes.get(detailName)?.querySelector("button");
   detailName = null; renderDetails(); button?.focus();
 }
+$("moveMachine").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!deskModel?.editable || waitingId || !$("movePosition").value) return;
+  const name = detailName;
+  closeDetails();
+  moveScreen(name, JSON.parse($("movePosition").value));
+  keyboardMoveName = name;
+});
 $("closeMachine").addEventListener("click", closeDetails);
 document.addEventListener("keydown", event => { if (event.key === "Escape" && detailName) closeDetails(); });
 $("shareUser").addEventListener("change", event => send({action:"shareUser", enabled:event.target.checked}));
@@ -356,12 +381,16 @@ function drawDesk(s) {
   const sameCards = deskModel?.signature === signature;
   const nodes = sameCards ? deskModel.nodes : new Map();
   const oldRects = new Map();
+  let focusedMachine;
   if (!sameCards) {
-    for (const [name,node] of deskModel?.nodes || []) oldRects.set(name,{left:node.offsetLeft,top:node.offsetTop});
+    for (const [name,node] of deskModel?.nodes || []) {
+      oldRects.set(name,{left:node.offsetLeft,top:node.offsetTop});
+      if (node.contains(document.activeElement)) focusedMachine = name;
+    }
     clearPreview();
     map.replaceChildren();
   }
-  deskModel = {signature, nodes, pieces, revision, remote, info, bounds:(remote || s).bounds,
+  deskModel = {signature, nodes, pieces, revision, remote, editable, info, bounds:(remote || s).bounds,
     since:(remote || s).since || {}, startedAt:(remote || s).startedAt};
   $("shareUser").checked = !!s.shareUser;
   for (const piece of pieces) {
@@ -405,13 +434,14 @@ function drawDesk(s) {
           {duration:180,easing:"ease-out"});
     }
   }
+  if (focusedMachine) nodes.get(focusedMachine)?.querySelector(".machine-info")?.focus();
   if (!sameCards) frameDesk();
   renderDetails();
   const note = $("mapNote");
   const unplaced = clients.filter(name => !pieces.some(piece => piece.name === name));
   note.textContent = server && s.externalConfig ? "Disposição definida por arquivo externo." : "";
   if (server && unplaced.length) note.textContent += " Clientes conectados: " + unplaced.join(", ");
-  if (editable && pieces.length > 1) note.textContent = "Arraste um monitor e solte na posição indicada pela prévia.";
+  if (editable && pieces.length > 1) note.textContent = "Arraste um monitor ou escolha a nova posição nos detalhes da tela.";
   if (remote && !editable) note.textContent = remote.external ? "Disposição definida por arquivo externo." :
     remote.canRequestManager ? "Mesa em leitura. Solicite permissão para organizar as telas." :
     "Mesa em leitura. A edição exige um servidor atualizado e autenticação dos certificados dos clientes.";
@@ -419,7 +449,156 @@ function drawDesk(s) {
     note.textContent = "Conectado a " + s.host + ". A disposição é definida no servidor.";
   note.hidden = !note.textContent;
 }
+for (const [button, accept] of [["allowInvite", true], ["denyInvite", false]]) {
+  $(button).addEventListener("click", () => {
+    const id = lastProfile?.invitation?.id;
+    if (id) send({action:"decideInvitation", id, accept});
+  });
+}
+$("copyLogs").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText([...$("logs").children].map(row => row.textContent).join("\n")); }
+  catch { errors("Não foi possível copiar. Selecione e copie as linhas da atividade."); }
+});
+const inputOptions = $("inputOptions");
+let inputDirty = false;
+function fillInput(values) {
+  for (const field of inputOptions.querySelectorAll("input[name]")) {
+    if (field.type === "checkbox") field.checked = values?.[field.name] === true;
+    else field.value = values?.[field.name] ?? "";
+  }
+}
+inputOptions.addEventListener("input", () => { inputDirty = true; });
+inputOptions.addEventListener("reset", event => {
+  event.preventDefault(); inputDirty = false; fillInput(lastProfile?.clientOptions);
+});
+$("defaultInput").addEventListener("click", () => { inputDirty = true; fillInput(lastProfile?.clientDefaults); });
+$("clearHistory").addEventListener("click", () => send({action:"clearHistory"}));
+inputOptions.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!lastProfile?.writable || !inputOptions.reportValidity()) return;
+  const options = {};
+  for (const field of inputOptions.querySelectorAll("input[name]"))
+    options[field.name] = field.type === "checkbox" ? field.checked : field.valueAsNumber;
+  inputDirty = false;
+  await send({action:"saveClientOptions", options});
+});
+for (const button of document.querySelectorAll("[data-daemon]")) {
+  button.addEventListener("click", () => send({action:"daemonDecision",choice:button.dataset.daemon}));
+}
+function settingsForm(id, saveAction, resetId) {
+  const form = $(id), message = $(id + "Message");
+  let original, dirty = false, pending = false;
+  function update(state) {
+    if (!state?.[id]) return;
+    form.querySelector("fieldset").disabled = !state.writable || pending;
+    if (id === "network") $("regenerateCertificate").disabled = dirty || pending || state.process !== "Stopped";
+    if (dirty || pending) return;
+    original = state[id];
+    if (id === "application") {
+      $("windowsServiceOptions").hidden = !Object.hasOwn(original, "service");
+      const language = form.elements.namedItem("language");
+      language.replaceChildren(...Object.entries(state.languages).map(([code,name]) => new Option(name,code)));
+    }
+    for (const [key,value] of Object.entries(original)) {
+      if (id === "network" && key === "keySize") {
+        if (!$("nextKeySize").dataset.selected) $("nextKeySize").value = value;
+        continue;
+      }
+      const field = form.elements.namedItem(key);
+      if (field.type === "checkbox") field.checked = value;
+      else field.value = value;
+    }
+  }
+  function result(saved, text) {
+    pending = false;
+    if (saved) dirty = false;
+    update(lastProfile);
+    message.textContent = text;
+  }
+  async function submit(action, options) {
+    if (pending || !lastProfile?.writable || !original) return;
+    pending = true;
+    update(lastProfile);
+    try { await invoke("control", {request:{action,original,...options}}); }
+    catch (e) { result(false, String(e)); }
+  }
+  form.oninput = event => {
+    if (event.target.id === "nextKeySize") { event.target.dataset.selected = "true"; return; }
+    dirty = true; message.textContent = ""; update(lastProfile); };
+  $(resetId).onclick = () => { dirty = false; update(lastProfile); message.textContent = ""; };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const options = {...original};
+    for (const field of form.querySelectorAll("[name]"))
+      if (Object.hasOwn(original,field.name)) options[field.name] = field.type === "checkbox" ? field.checked :
+        typeof original?.[field.name] === "number" ? Number(field.value) : field.value;
+    submit(saveAction, {options});
+  };
+  return {update, result, submit, offline() { pending = false; form.querySelector("fieldset").disabled = true; }};
+}
+const diagnostics = settingsForm("diagnostics","saveDiagnostics","resetDiagnostics");
+const configSource = settingsForm("configSource","saveSource","resetSource");
+const application = settingsForm("application","saveApplication","resetApplication");
+const network = settingsForm("network","saveNetwork","resetNetwork");
+$("regenerateCertificate").onclick = () => {
+  if (window.confirm("Substituir a identidade TLS deste computador? Os pares precisarão confiar na nova impressão digital."))
+    network.submit("regenerateCertificate", {bits:Number($("nextKeySize").value)});
+};
+function updateProfileControls(s) {
+  const select = $("profileComputer");
+  const names = [...new Set([s.name, ...(s.screens || []).map(screen => screen.name)].filter(Boolean))];
+  const selected = select.value;
+  if (JSON.stringify(names) !== select.dataset.names) {
+    select.replaceChildren(...names.map(name => new Option(name, name)));
+    if (names.includes(selected)) select.value = selected;
+    select.dataset.names = JSON.stringify(names);
+  }
+  $("profileControls").disabled = !s.writable || s.process !== "Stopped";
+  select.disabled = $("profileName").disabled = !!s.externalConfig;
+  $("renameComputer").disabled = !!s.externalConfig || !select.value || !$("profileName").value.trim();
+  $("removeComputer").disabled = !!s.externalConfig || !select.value || select.value === s.name;
+}
+$("profileComputer").onchange = $("profileName").oninput = () => lastProfile && updateProfileControls(lastProfile);
+for (const action of ["renameComputer", "removeComputer", "resetProfile"]) {
+  $(action).onclick = () => {
+    const s = lastProfile;
+    if (!s || $("profileControls").disabled || $(action).disabled) return;
+    const request = {action, revision:s.revision, editor:s.editorRevision};
+    if (action !== "resetProfile") request.name = $("profileComputer").value;
+    if (action === "renameComputer") request.replacement = $("profileName").value.trim();
+    else if (!window.confirm(action === "resetProfile" ? "Apagar o mapa, os atalhos, o histórico e as preferências deste perfil?" :
+      "Remover " + request.name + " e as ações que só têm esse computador como destino?")) return;
+    $("profileMessage").textContent = "";
+    send(request);
+  };
+}
 function applyState(s) {
+  updateProfileControls(s);
+  configSource.update(s);
+  application.update(s);
+  diagnostics.update(s);
+  network.update(s);
+  window.serverEditorUI?.update(s);
+  document.querySelector('[data-action="exportServer"]').disabled = !!s.externalConfig;
+  $("layoutsNotice").hidden = !s.missingLayouts;
+  $("missingLayouts").textContent = s.missingLayouts || "";
+  $("ignoreLayouts").disabled = !s.writable;
+  $("daemonNotice").hidden = !s.daemonOffline;
+  inputOptions.querySelector("fieldset").disabled = !s.writable;
+  $("clearHistory").disabled = !s.hasHistory;
+  if (!inputDirty) fillInput(s.clientOptions);
+  $("fingerprint").textContent = s.fingerprint || "Certificado local indisponível.";
+  const invitation = s.invitation;
+  $("invitation").hidden = !invitation?.id;
+  if (invitation?.id) {
+    const certificate = invitation.kind === "certificate";
+    $("inviteTitle").textContent = certificate ? "Confiar neste certificado?" : "Adicionar computador à mesa?";
+    $("inviteContext").textContent = certificate ?
+      "Compare esta impressão SHA-256 com a exibida no outro computador antes de aceitar." :
+      "Um computador pediu acesso. A inclusão reinicia o compartilhamento.";
+    $("inviteIdentity").textContent = invitation.identity;
+    $("allowInvite").textContent = certificate ? "Confiar" : "Adicionar computador";
+  }
   ready = true;
   active = s.process !== "Stopped";
   if (!lastProfile || active || lastProfile.mode !== s.mode) form.elements.mode.value = s.mode;
@@ -437,7 +616,24 @@ function applyState(s) {
   $("status").dataset.live = String(s.process === "Started" && ["Listening","Connected"].includes(s.connection));
   controls();
 }
+$("dismissLayouts").addEventListener("click", () => send({action:"dismissLayouts",remember:false}));
+$("ignoreLayouts").addEventListener("click", () => send({action:"dismissLayouts",remember:true}));
+const activityChannel = window.BroadcastChannel ? new BroadcastChannel("deskonnect-activity") : null;
+if (activityChannel) activityChannel.onmessage = ({data}) => {
+  if (data === "snapshot") activityChannel.postMessage({lines:[...$("logs").children].map(row => row.textContent)});
+};
+$("openActivity").addEventListener("click", () => invoke("open_activity").catch(errors));
+$("helpTopic").addEventListener("change", async event => {
+  const topic = event.target.value;
+  $("helpText").textContent = "";
+  if (!topic) return;
+  try {
+    const text = await invoke("help_topic", {topic});
+    if ($("helpTopic").value === topic) $("helpText").textContent = text;
+  } catch (error) { errors(error); }
+});
 function appendLog(line) {
+  activityChannel?.postMessage({line});
   $("logEmpty").hidden = true;
   const entry = document.createElement("li");
   entry.textContent = line;
@@ -538,12 +734,24 @@ for (const button of pages) {
     }
   });
 }
-$("clearLogs").addEventListener("click", () => { $("logs").replaceChildren(); $("logEmpty").hidden = false; });
+$("clearLogs").addEventListener("click", () => { $("logs").replaceChildren(); $("logEmpty").hidden = false; activityChannel?.postMessage({lines:[]}); });
 
 async function initialize() {
   controls();
   try {
     await listen("desktop-update", ({payload}) => {
+      if (payload.type === "profileError") $("profileMessage").textContent = payload.value;
+      if (payload.type === "profileSaved") { $("profileMessage").textContent = "Perfil atualizado."; $("profileName").value = ""; if (lastProfile) updateProfileControls(lastProfile); }
+      if (payload.type === "sourceSaved") configSource.result(true, "Origem salva.");
+      if (payload.type === "sourceError") configSource.result(false, payload.value);
+      if (payload.type === "applicationSaved") application.result(true, "Preferências salvas.");
+      if (payload.type === "applicationError") application.result(false, payload.value);
+      if (payload.type === "networkSaved") network.result(true, "Preferências de rede e TLS salvas.");
+      if (payload.type === "networkError") network.result(false, payload.value);
+      if (payload.type === "diagnosticSaved") diagnostics.result(true, "Diagnóstico salvo.");
+      if (payload.type === "diagnosticError") diagnostics.result(false, payload.value);
+      if (payload.type === "serverEditorError") window.serverEditorUI.result(false, payload.value);
+      if (payload.type === "serverEditorSaved") window.serverEditorUI.result(true);
       if (payload.type === "state") applyState(payload.value);
       if (payload.type === "log") appendLog(payload.value);
       if (payload.type === "moveResult") finishMove(payload.value);
@@ -552,7 +760,17 @@ async function initialize() {
         errors(payload.value);
       }
     });
+    await listen("server-export-result", ({payload}) => {
+      if (payload.Err) errors(payload.Err);
+      else $("exportPath").textContent = payload.Ok;
+    });
     await listen("desktop-closed", () => {
+      $("profileControls").disabled = true;
+      window.serverEditorUI?.offline();
+      configSource.offline();
+      application.offline();
+      diagnostics.offline();
+      network.offline();
       ready = false;
       active = false;
       finishMove("");
