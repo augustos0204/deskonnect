@@ -4,10 +4,11 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Deskonnect</title><link rel="stylesheet" href="style.css">
   <script defer src="server-editor.js"></script>
+  <script defer src="log-view.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <aside>
+  <aside class="chrome">
     <div class="brand"><span class="brandmark" aria-hidden="true"></span>Deskonnect</div>
     <nav aria-label="Navegação">
       <button type="button" data-page="session" aria-current="page">Minha mesa</button>
@@ -25,21 +26,22 @@
       <button type="button" id="dismissLayouts">Entendi</button>
       <button type="button" id="ignoreLayouts">Ocultar avisos futuros</button>
     </section>
-    <dialog id="serverEditor" aria-labelledby="serverEditorTitle">
+    <section hidden id="serverEditor" aria-labelledby="serverEditorTitle">
       <form id="serverRules">
-        <header><h2 id="serverEditorTitle">Configurar servidor</h2></header>
+        <header><h2 id="serverEditorTitle">Regras do servidor</h2><button id="closeEditor" type="button">Voltar</button></header>
+        <div class="rule-layout"><div class="category-menu" aria-label="Seções do editor"><button type="button" data-rule="sharing" aria-pressed="true">Compartilhamento</button><button type="button" data-rule="computers" aria-pressed="false">Por computador</button><button type="button" data-rule="shortcuts" aria-pressed="false">Atalhos</button></div><div class="rule-content">
         <p id="serverEditorMessage" role="status"></p>
         <fieldset id="serverFields">
-          <fieldset><legend>Conexão</legend>
+          <fieldset data-rules="sharing"><legend>Conexão</legend>
             <label>Protocolo <select name="server/protocol"><option value="synergy">Synergy</option><option value="barrier">Barrier</option></select></label>
             <label><input type="checkbox" name="server/enableHeartbeat"> Enviar sinal periódico de conexão</label>
             <label>Intervalo (ms) <input type="number" name="server/heartbeat" min="1000" max="30000" required></label>
           </fieldset>
-          <fieldset><legend>Área de transferência</legend>
+          <fieldset data-rules="sharing"><legend>Área de transferência</legend>
             <label><input type="checkbox" name="server/enableClipboard"> Compartilhar clipboard</label>
             <label>Limite por transferência (MiB) <input type="number" name="server/clipboardSize" min="0" max="10000" required></label>
           </fieldset>
-          <fieldset><legend>Troca de tela</legend>
+          <fieldset data-rules="sharing"><legend>Troca de tela</legend>
             <label><input type="checkbox" name="server/enableSwitchDelay"> Aguardar na borda para trocar</label>
             <label>Espera (ms) <input type="number" name="server/switchDelay" min="10" max="10000" required></label>
             <label><input type="checkbox" name="server/enableSwitchDoubleTap"> Exigir dois toques na borda</label>
@@ -49,17 +51,17 @@
             <label><input type="checkbox" name="server/relativeMouseMoves"> Usar movimentos relativos do mouse</label>
             <label><input type="checkbox" name="server/win32KeepForeground"> Manter a janela em primeiro plano no Windows</label>
           </fieldset>
-          <fieldset><legend>Aliases dos computadores</legend><p>Separe os nomes alternativos por vírgula.</p><div id="serverAliases"></div></fieldset>
-          <fieldset><legend>Cantos que impedem a troca de tela</legend><div id="serverCorners"></div></fieldset>
-          <fieldset><legend>Teclado e compatibilidade por computador</legend><div id="serverKeyboards"></div></fieldset>
-          <fieldset><legend>Atalhos e ações</legend><p>Use combinações como Control+F2, Shift+a ou Mouse3.</p>
+          <fieldset data-rules="computers" hidden><legend>Aliases dos computadores</legend><p>Separe os nomes alternativos por vírgula.</p><div id="serverAliases"></div></fieldset>
+          <fieldset data-rules="computers" hidden><legend>Cantos que impedem a troca de tela</legend><div id="serverCorners"></div></fieldset>
+          <fieldset data-rules="computers" hidden><legend>Teclado e compatibilidade por computador</legend><div id="serverKeyboards"></div></fieldset>
+          <fieldset data-rules="shortcuts" hidden><legend>Atalhos e ações</legend><p>Use combinações como Control+F2, Shift+a ou Mouse3.</p>
             <div id="serverShortcuts"></div><button id="addShortcut" type="button">Adicionar atalho</button>
           </fieldset>
         </fieldset>
-        <p>Salvar durante uma sessão de servidor reinicia o compartilhamento.</p>
-        <footer><button type="submit" id="saveServer">Salvar</button> <button id="reloadServer" type="button">Recarregar</button> <button id="closeEditor" type="button">Fechar</button></footer>
+        </div></div><p>Salvar durante uma sessão de servidor reinicia o compartilhamento.</p>
+        <footer><button type="submit" id="saveServer">Salvar</button> <button id="reloadServer" type="button">Recarregar</button></footer>
       </form>
-    </dialog>
+    </section>
     <section id="daemonNotice" hidden aria-labelledby="daemonTitle">
       <h2 id="daemonTitle">Serviço do Windows indisponível</h2>
       <p>O serviço permite compartilhar na tela de login e durante solicitações de elevação.</p>
@@ -67,12 +69,12 @@
       <button data-daemon="desktop">Usar apenas nesta sessão de usuário</button>
       <button data-daemon="ignore">Ignorar</button>
     </section>
-    <section id="invitation" hidden aria-labelledby="inviteTitle">
+    <dialog id="invitation" hidden aria-labelledby="inviteTitle">
       <h2 id="inviteTitle"></h2><p id="inviteContext"></p><code id="inviteIdentity"></code>
       <div><button type="button" id="allowInvite"></button> <button type="button" id="denyInvite">Recusar</button></div>
-    </section>
+    </dialog>
     <section id="session">
-      <header><h1>Minha mesa</h1><span id="status" class="status" aria-live="polite">Abrindo controles…</span></header>
+      <header><h1>Minha mesa</h1><div class="actions"><button id="openConnect" class="primary" disabled>Conectar a um servidor…</button><button id="openConnections" hidden>Conexões</button></div></header>
       <div class="desk-frame">
         <div class="desk" role="region" aria-label="Mapa de computadores" tabindex="0">
           <div id="screens" class="screens"></div>
@@ -90,7 +92,6 @@
             Enquadrar
           </button>
         </div>
-      </div>
       <section id="machinePanel" aria-labelledby="machineName" hidden>
         <header><h2 id="machineName" tabindex="-1"></h2><button id="closeMachine" type="button">Fechar</button></header>
         <dl id="machineFacts"></dl>
@@ -99,42 +100,51 @@
           <button type="submit">Mover tela</button>
         </form>
       </section>
+      </div>
+      <div class="session-line"><strong id="status" class="status" aria-live="polite">Abrindo controles…</strong>
+        <div class="actions"><button id="share" disabled>Compartilhar teclado e mouse…</button><button id="stop" data-action="stop" hidden>Desconectar</button></div></div>
       <p id="mapNote" class="empty" hidden></p>
       <p id="moveStatus" role="status"></p>
       <button type="button" id="requestManager" hidden>Solicitar permissão para organizar telas</button>
-      <div id="managers"></div>
+      <dialog id="connections" aria-labelledby="connectionsTitle"><header><h2 id="connectionsTitle">Conexões</h2><button data-close>Fechar</button></header>
+        <ul id="peers"></ul><div id="managers"></div><footer><button id="restart" data-action="restart" hidden>Reiniciar sessão</button></footer>
+      </dialog>
       <section id="approval" hidden aria-label="Permissão para organizar telas">
         <p id="moveQuestion"></p>
         <button type="button" id="acceptMove">Permitir nesta conexão</button>
         <button type="button" id="denyMove">Recusar</button>
       </section>
-      <form id="connect">
-        <fieldset class="role"><legend>Função deste computador</legend>
-          <label><input type="radio" name="mode" value="client" checked> Usar teclado de outro computador</label>
-          <label><input type="radio" name="mode" value="server"> Compartilhar meu teclado e mouse</label>
-        </fieldset>
-        <p id="destination" hidden></p>
-        <div id="manualFields" hidden>
-          <label id="hostLabel">IP ou nome do servidor<input id="host" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="192.168.0.10" required></label>
-          <details id="portOptions"><summary>Alterar porta</summary><label>Porta TCP<input id="port" type="number" min="1" max="65535" value="24800" required></label></details>
-        </div>
-        <button class="primary" id="start" disabled>Conectar</button>
-        <div class="session-actions"><button id="stop" type="button" data-action="stop" hidden>Parar sessão</button><button id="restart" type="button" data-action="restart" hidden>Reiniciar</button></div>
-      </form>
-      <details id="discoveryPanel"><summary>Conectar a um servidor…</summary>
-        <div class="heading-row"><div><h2 id="discoveryTitle">Servidores na rede</h2>
-          <label class="check"><input id="known" type="checkbox"> Incluir servidores salvos</label></div>
-          <button id="discover" type="button">Buscar servidores</button></div>
-        <p id="discoveryMessage" class="empty" role="status">Busque computadores que compartilham teclado e mouse.</p>
-        <button id="manual" class="text-action" type="button" aria-controls="manualFields" aria-expanded="false"><span aria-hidden="true">✎</span> Inserir endereço</button>
-        <ul id="servers"></ul>
-      </details>
+      <dialog id="connectionDialog" aria-labelledby="connectTitle">
+        <header><h2 id="connectTitle">Conectar a um servidor</h2><button type="button" data-close>Fechar</button></header>
+        <form id="connect">
+          <fieldset class="role" hidden><legend>Função deste computador</legend>
+            <label><input type="radio" name="mode" value="client" checked>Cliente</label>
+            <label><input type="radio" name="mode" value="server">Servidor</label>
+          </fieldset>
+          <section id="discoveryPanel">
+            <div class="segments"><button id="networkTab" type="button" aria-pressed="true">Na rede</button>
+            <button id="manual" type="button" aria-controls="manualFields" aria-pressed="false">Endereço manual</button></div>
+            <div id="networkList">
+              <div class="heading-row"><label><input id="known" type="checkbox"> Incluir servidores salvos</label>
+              <button id="discover" type="button">Buscar novamente</button></div>
+              <p id="discoveryMessage" role="status"></p><ul id="servers"></ul>
+            </div>
+          </section>
+          <p id="destination" hidden></p>
+          <div id="manualFields" hidden>
+            <label id="hostLabel">IP ou nome do servidor<input id="host" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="192.168.0.10" required></label>
+            <details id="portOptions"><summary>Porta TCP</summary><label>Porta <input id="port" type="number" min="1" max="65535" value="24800" required></label></details>
+          </div>
+          <p id="connectError" class="alert" role="alert" hidden></p>
+          <footer><button type="button" data-close>Cancelar</button><button class="primary" id="start" disabled>Conectar</button></footer>
+        </form>
+      </dialog>
       <section id="serverPanel" hidden>
         <button type="button" data-server-editor>Editar regras do servidor</button></section>
     </section>
     <section id="activity" hidden>
       <header><h1>Atividade</h1><button id="clearLogs" type="button">Limpar exibição</button></header>
-      <details><summary>Configurar diagnóstico</summary>
+      <dialog id="diagnosticDialog" aria-labelledby="diagnosticTitle"><header><h2 id="diagnosticTitle">Diagnóstico</h2><button data-close>Fechar</button></header>
         <form id="diagnostics"><fieldset><legend>Registro de atividade</legend>
           <label>Nível <select name="level">
             <option>FATAL</option><option>ERROR</option><option>WARNING</option><option>INFO</option><option>DEBUG</option><option>VERBOSE</option>
@@ -145,29 +155,24 @@
           <p>Aplicar durante uma sessão reinicia o compartilhamento.</p>
           <button>Aplicar</button> <button type="button" id="resetDiagnostics">Recarregar</button>
         </fieldset><output id="diagnosticsMessage" role="status"></output></form>
-      </details>
+      </dialog>
+      <div class="actions"><button id="openDiagnostics">Diagnóstico…</button><button id="pauseLogs">Pausar</button>
       <button type="button" id="openActivity">Abrir em outra janela</button>
-      <button type="button" id="copyLogs">Copiar atividade</button>
+      <button type="button" id="copyLogs">Copiar atividade</button></div>
       <p id="logEmpty" class="empty">As mensagens do core aparecerão aqui durante a sessão.</p><ol id="logs"></ol>
     </section>
     <section id="preferences" hidden>
       <header><h1>Configuração</h1></header>
-      <label class="privacy"><input type="checkbox" id="shareUser"> Compartilhar meu nome de usuário no mapa</label>
-      <ul class="controls">
-        <li><div><strong>Rede e segurança</strong></div><details><summary>Configurar rede e TLS</summary>
-          <form id="network"><fieldset>
-            <label>Porta TCP <input type="number" name="port" min="1" max="65535" required></label>
-            <label>IP local do servidor (vazio para todas as interfaces) <input name="address"></label>
-            <label><input type="checkbox" name="tls"> Criptografar a conexão com TLS</label>
-            <label><input type="checkbox" name="checkPeers"> Exigir certificado dos clientes neste servidor</label>
-            <label>Arquivo PEM <input name="certificate" required></label>
-            <label>Tamanho da próxima chave <select id="nextKeySize"><option>2048</option><option>4096</option></select></label>
-            <p>Salvar durante uma sessão reinicia o compartilhamento. Para gerar uma nova identidade, salve e desconecte primeiro.</p>
-            <button>Salvar</button> <button type="button" id="resetNetwork">Recarregar</button>
-            <button type="button" id="regenerateCertificate">Gerar novo certificado</button>
-          </fieldset><output id="networkMessage" role="status"></output></form></details></li>
-        <li><div><strong>Preferências do aplicativo</strong></div><details><summary>Editar preferências</summary>
-          <form id="application"><fieldset>
+      <div class="settings-layout"><div class="category-menu" aria-label="Categorias">
+        <button data-category="general" aria-pressed="true">Geral</button>
+        <button data-category="security" aria-pressed="false">Rede e segurança</button>
+        <button data-category="input" aria-pressed="false">Entrada do cliente</button>
+        <button data-category="profile" aria-pressed="false">Perfil e arquivos</button>
+        <button data-category="help" aria-pressed="false">Ajuda</button>
+        <button data-server-editor>Regras do servidor</button></div>
+      <div class="category-content">
+        <section id="category-general"><h2>Geral</h2>      <label class="privacy"><input type="checkbox" id="shareUser"> Compartilhar meu nome de usuário no mapa</label>
+<form id="application"><fieldset>
             <label>Idioma do controlador <select name="language"></select></label>
             <label><input name="closeToTray" type="checkbox"> Recolher à bandeja ao fechar com a sessão parada</label>
             <label><input name="core/preventSleep" type="checkbox"> Impedir suspensão durante a sessão</label>
@@ -181,10 +186,19 @@
             </div>
             <p>Salvar durante uma sessão reinicia o compartilhamento.</p>
             <button>Salvar</button> <button type="button" id="resetApplication">Recarregar</button>
-          </fieldset><output id="applicationMessage" role="status"></output></form></details></li>
-        <li><div><strong>Computadores e atalhos</strong><p>Topologia, clipboard, aliases e regras de troca.</p></div><button type="button" data-server-editor>Configurar servidor</button></li>
-        <li><div><strong>Entrada no cliente</strong><p>Rolagem, idioma do teclado e reconexão.</p></div><details><summary>Configurar cliente</summary>
-          <form id="inputOptions"><fieldset><legend>Entrada neste computador</legend>
+          </fieldset><output id="applicationMessage" role="status"></output></form></section>
+        <section id="category-security" hidden><h2>Rede e segurança</h2><form id="network"><fieldset>
+            <label>Porta TCP <input type="number" name="port" min="1" max="65535" required></label>
+            <label>IP local do servidor (vazio para todas as interfaces) <input name="address"></label>
+            <label><input type="checkbox" name="tls"> Criptografar a conexão com TLS</label>
+            <label><input type="checkbox" name="checkPeers"> Exigir certificado dos clientes neste servidor</label>
+            <label>Arquivo PEM <input name="certificate" required></label>
+            <label>Tamanho da próxima chave <select id="nextKeySize"><option>2048</option><option>4096</option></select></label>
+            <p>Salvar durante uma sessão reinicia o compartilhamento. Para gerar uma nova identidade, salve e desconecte primeiro.</p>
+            <button>Salvar</button> <button type="button" id="resetNetwork">Recarregar</button>
+            <button type="button" id="regenerateCertificate">Gerar novo certificado</button>
+          </fieldset><output id="networkMessage" role="status"></output></form><h3>Identidade TLS</h3><code id="fingerprint"></code></section>
+        <section id="category-input" hidden><h2>Entrada do cliente</h2><form id="inputOptions"><fieldset><legend>Entrada neste computador</legend>
             <label><input name="client/dynamicConnectionInterval" type="checkbox"> Aumentar o intervalo entre tentativas de reconexão</label>
             <label><input name="client/languageSync" type="checkbox"> Usar o idioma de teclado do servidor</label>
             <label><input name="client/invertXScroll" type="checkbox"> Inverter rolagem horizontal</label>
@@ -195,18 +209,13 @@
             <button>Salvar</button> <button type="reset">Descartar</button>
             <button type="button" id="defaultInput">Restaurar padrões</button>
             <button type="button" id="clearHistory">Limpar histórico de servidores</button>
-          </fieldset></form></details></li>
-        <li><div><strong>Identidade TLS</strong><p>Consulte a impressão digital do certificado deste computador.</p></div><details><summary>Ver fingerprint SHA-256</summary><code id="fingerprint"></code></details></li>
-        <li><div><strong>Origem da configuração</strong></div><details><summary>Escolher arquivo externo</summary>
-          <form id="configSource"><fieldset>
+          </fieldset></form></section>
+        <section id="category-profile" hidden><h2>Perfil e arquivos</h2><h3>Origem da configuração</h3><form id="configSource"><fieldset>
             <label><input type="checkbox" name="external"> Ler configuração de servidor de um arquivo .conf</label>
             <label>Caminho absoluto do arquivo <input name="file"></label>
             <p>Desmarque para voltar ao mapa e às regras do perfil. Salvar reinicia um servidor ativo.</p>
             <button>Salvar</button> <button type="button" id="resetSource">Recarregar</button>
-          </fieldset><output id="configSourceMessage" role="status"></output></form></details></li>
-        <li><div><strong>Exportar configuração do servidor</strong><p>Salva as seções de links e atalhos em .conf. Aliases e preferências ficam no perfil local.</p><output id="exportPath"></output></div><button type="button" data-action="exportServer">Salvar em Downloads</button></li>
-        <li><div><strong>Perfil local</strong><p>Desconecte a sessão para alterar os computadores ou restaurar o perfil.</p></div>
-          <details><summary>Gerenciar perfil</summary><fieldset id="profileControls" disabled>
+          </fieldset><output id="configSourceMessage" role="status"></output></form><div><strong>Exportar configuração do servidor</strong><p>Salva as seções de links e atalhos em .conf. Aliases e preferências ficam no perfil local.</p><output id="exportPath"></output></div><button type="button" data-action="exportServer">Salvar em Downloads</button><h3>Gerenciar perfil</h3><fieldset id="profileControls" disabled>
             <legend>Computadores deste perfil</legend>
             <label>Computador <select id="profileComputer"></select></label>
             <label>Novo nome <input id="profileName" maxlength="253" autocomplete="off"></label>
@@ -214,17 +223,16 @@
             <button type="button" id="removeComputer">Remover computador</button>
             <p>Restaurar apaga o mapa, os atalhos, o histórico e as preferências. O certificado, os pares confiáveis e os arquivos externos são preservados.</p>
             <button type="button" id="resetProfile">Restaurar perfil</button>
-          </fieldset><output id="profileMessage" role="status"></output></details></li>
-        <li><div><strong>Ajuda do Deskonnect</strong></div><details><summary>Abrir ajuda</summary>
-          <p>Na máquina com teclado e mouse, escolha compartilhar em Minha mesa. Nas outras máquinas, escolha usar o teclado de outro computador e busque o servidor ou informe o endereço.</p>
+          </fieldset><output id="profileMessage" role="status"></output></section>
+        <section id="category-help" hidden><h2>Ajuda</h2><p>Na máquina com teclado e mouse, escolha compartilhar em Minha mesa. Nas outras máquinas, escolha usar o teclado de outro computador e busque o servidor ou informe o endereço.</p>
           <p>Ao conectar com TLS pela primeira vez, compare a impressão digital com a que aparece em Identidade TLS no outro computador. Autorize a conexão apenas se elas coincidirem.</p>
           <p>Arraste um monitor para mudar a posição. Para editar pelo cliente, solicite permissão ao servidor. Servidores Deskflow antigos mantêm a organização das telas no próprio servidor.</p>
           <p>Em Atividade, consulte e copie os registros da sessão para diagnosticar conexões.</p>
           <label>Referência local <select id="helpTopic">
             <option value="">Escolher guia</option><option value="configuration">Arquivos de configuração</option>
             <option value="issues">Diagnóstico e relato de problemas</option><option value="security">Segurança</option>
-          </select></label><pre id="helpText"></pre></details></li>
-      </ul>
+          </select></label><pre id="helpText"></pre></section>
+      </div></div>
       <button type="button" data-action="quit">Sair do Deskonnect</button>
     </section>
   </main>

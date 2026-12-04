@@ -21,6 +21,9 @@ async function desktop(discover) {
     }},
     event: {listen: async (name, listener) => { callbacks[name] = listener; }}
   };
+  page.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  page.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  page.window.eval(web("log-view.js"));
   page.window.eval(web("server-editor.js"));
   page.window.eval(web("app.js"));
   await tick();
@@ -115,7 +118,7 @@ test("Minha mesa abre com o computador local e respeita posições e estados do 
   const map = doc.getElementById("screens");
   const update = state => callbacks["desktop-update"]({payload:{type:"state",value:{...profile, ...state}}});
   assert.equal(doc.querySelector('[aria-current="page"]').textContent, "Minha mesa");
-  assert.equal(doc.getElementById("discoveryPanel").open, false);
+  assert.equal(doc.getElementById("connectionDialog").open, false);
   assert.equal(map.querySelector("strong").textContent, profile.name);
   const screens = [{name:profile.name, local:true, row:2, column:2}, {name:"Atlas", local:false, row:1, column:2}];
   update({mode:"server", process:"Started", clients:["Atlas"], screens});
@@ -312,6 +315,7 @@ test("a janela de atividade recebe o histórico e acompanha novas linhas e a lim
       constructor(name) { assert.equal(name, "deskonnect-activity"); channel = this; }
       postMessage(value) { assert.equal(value, "snapshot"); }
     };
+    page.window.eval(web("log-view.js"));
     page.window.eval(web("activity.js"));
     const {document} = page.window;
     channel.onmessage({data:{lines:["primeira"]}});
@@ -443,4 +447,40 @@ test("reposiciona pelo formulário acessível e devolve o foco ao monitor", asyn
   update({...state, externalConfig:true});
   doc.querySelector(".machine-info").click();
   assert.equal(form.hidden, true);
+});
+
+test("mesa abre a descoberta no diálogo e usa a sessão real para exibir as conexões", async t => {
+  const {page, doc, calls, callbacks, profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const el = id => doc.getElementById(id);
+  el("openConnect").click();
+  assert.ok(el("connectionDialog").open);
+  assert.ok(calls.some(call => call.cmd === "discover"));
+  el("manual").click();
+  assert.ok(el("networkList").hidden);
+  el("host").value = "lab.local";
+  el("start").click();
+  await tick();
+  assert.equal(calls.at(-1).args.request.host, "lab.local");
+  callbacks["desktop-update"]({payload:{type:"state",value:{...profile,mode:"server",process:"Started",connection:"Listening",clients:["Atlas"]}}});
+  assert.equal(el("connectionDialog").open, false);
+  el("openConnections").click();
+  assert.ok(el("connections").open);
+  assert.equal(el("peers").textContent,"Atlas");
+  assert.match(el("status").textContent,/Compartilhando com Atlas/);
+});
+
+test("trocar categoria mantém os campos montados e pausar a atividade preserva novas linhas", async t => {
+  const {page, doc, callbacks} = await desktop();
+  t.after(() => page.window.close());
+  doc.querySelector('[data-category="security"]').click();
+  assert.equal(doc.querySelector("#category-security").hidden,false);
+  assert.ok(doc.querySelector("#category-general").hidden);
+  const emit = value => callbacks["desktop-update"]({payload:{type:"log",value}});
+  emit("primeira");
+  doc.querySelector("#pauseLogs").click();
+  emit("segunda");
+  assert.equal(doc.querySelector("#logs").textContent,"primeira");
+  doc.querySelector("#pauseLogs").click();
+  assert.equal(doc.querySelector("#logs").textContent,"segundaprimeira");
 });

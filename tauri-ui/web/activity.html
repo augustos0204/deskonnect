@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Atividade · Deskonnect</title><link rel="stylesheet" href="style.css">
+  <script defer src="log-view.js"></script>
   <script type="module" src="activity.js"></script>
 </head>
-<body class="activity-window"><main><h1>Atividade</h1>
+<body class="activity-window"><main><header><h1>Atividade</h1></header><div class="actions"><button id="pauseLogs">Pausar</button><button id="copyLogs">Copiar atividade</button><button id="clearLogs">Limpar exibição</button></div><p id="logMessage" role="status"></p>
   <p id="logEmpty">As mensagens do core aparecerão aqui durante a sessão.</p><ol id="logs"></ol>
 </main></body>
 </html>

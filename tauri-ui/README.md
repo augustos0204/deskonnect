@@ -26,7 +26,7 @@ cmake --build build --config Release --target deskonnect-desktop --parallel
 
 Inicie o executável `deskonnect-desktop` ao lado da biblioteca `deskonnect-session` e do `deskonnect-core`. Use o CMake para construir o desktop funcional. Em um bundle macOS, esse diretório é `Deskonnect.app/Contents/MacOS`. Em Windows, o serviço é instalado pelo instalador Deskonnect e a interface segue o modo de processo configurado.
 
-Por padrão, Buscar servidores escuta anúncios locais. A opção Incluir servidores salvos acrescenta a consulta aos destinos do perfil. Selecionar uma linha preenche endereço e porta. Conectar inicia a sessão com a política TLS do perfil. Os resultados da busca têm validade apenas para aquela consulta.
+Em Minha mesa, **Conectar a um servidor…** abre a busca e também permite informar um endereço manualmente. Por padrão, a busca escuta anúncios locais. A opção Incluir servidores salvos acrescenta a consulta aos destinos do perfil. Selecionar uma linha preenche endereço e porta. Conectar inicia a sessão com a política TLS do perfil. Os resultados da busca têm validade apenas para aquela consulta.
 
 O launcher aceita `-h`, `--help`, `-v`, `--version` e `--reset`. O último limpa o diretório do perfil Deskonnect, incluindo as credenciais ali armazenadas. A ação **Restaurar perfil** na interface preserva as credenciais TLS.
 
@@ -34,18 +34,18 @@ O launcher aceita `-h`, `--help`, `-v`, `--version` e `--reset`. O último limpa
 
 | Recurso | Entrada na interface |
 | --- | --- |
-| Descoberta, seleção de endereço manual ou anunciado, modo servidor/cliente e controle do processo | Sessão |
-| Conexão atual, clientes conectados e saída do core | Sessão e Atividade |
-| Topologia, regras de troca, nomes/aliases, hotkeys, ações e clipboard | Configuração → Configurar servidor |
-| Opções de entrada do cliente, rolagem e reconexão | Configuração → Configurar cliente |
-| Certificado, política TLS, interface e porta | Configuração → Configurar rede e TLS |
-| Idioma do controlador, comandos locais e serviço Windows | Configuração → Editar preferências |
-| Fingerprint local e confirmação de par desconhecido | Configuração → Ver fingerprint SHA-256 e painel de confiança na janela Tauri |
-| Seleção do perfil interno ou arquivo externo | Configuração → Escolher arquivo externo |
-| Exportação de links e atalhos no formato .conf | Configuração → Salvar em Downloads |
-| Diagnóstico e arquivo de log | Atividade → Configurar diagnóstico |
-| Restaurar perfil, renomear e remover computadores | Configuração → Gerenciar perfil, com a sessão parada |
-| Ajuda | Configuração → Abrir ajuda |
+| Descoberta, seleção de endereço manual ou anunciado, modo servidor/cliente e controle do processo | Minha mesa |
+| Conexão atual, clientes conectados e saída do core | Minha mesa → Conexões e Atividade |
+| Topologia, regras de troca, nomes/aliases, hotkeys, ações e clipboard | Minha mesa → Editar regras do servidor |
+| Opções de entrada do cliente, rolagem e reconexão | Configuração → Entrada do cliente |
+| Certificado, política TLS, interface e porta | Configuração → Rede e segurança |
+| Idioma do controlador, comandos locais e serviço Windows | Configuração → Geral |
+| Fingerprint local e confirmação de par desconhecido | Configuração → Rede e segurança e diálogo de confiança |
+| Seleção do perfil interno ou arquivo externo | Configuração → Perfil e arquivos |
+| Exportação de links e atalhos no formato .conf | Configuração → Perfil e arquivos |
+| Diagnóstico e arquivo de log | Atividade → Diagnóstico… |
+| Restaurar perfil, renomear e remover computadores | Configuração → Perfil e arquivos, com a sessão parada |
+| Ajuda | Configuração → Ajuda |
 
 Rede e TLS, regeneração de certificado, diagnóstico, idioma do controlador, prevenção de suspensão, comandos de entrada/saída e modo de serviço do Windows estão na webview. O editor de servidor em Tauri salva atalhos, ações, aliases, cantos, clipboard, protocolo e regras de troca no perfil interno. Em **Origem da configuração**, selecione um arquivo externo ou volte ao perfil interno. Enquanto o arquivo externo estiver ativo, o editor exibe o perfil interno salvo em modo de leitura. Uma edição concorrente exige recarregar o formulário. A consulta de identidade, os pedidos de confiança e admissão, a entrada do cliente, o aviso de serviço offline, a atividade e a ajuda contextual estão na webview. O Tauri carrega a biblioteca de sessão no próprio processo. Ela administra o perfil e o core, com um loop de eventos independente da janela. Abra uma interface Deskonnect por vez. Deskflow pode permanecer aberto e usa seu próprio perfil e core. O frontend e o controlador devem ser da mesma versão.
 

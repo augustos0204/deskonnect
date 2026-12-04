@@ -10,18 +10,60 @@ let submitting = false;
 let lastProfile;
 let manual = false;
 let selectedName = "";
+let discoveryGeneration = 0;
 const errors = message => {
   $("error").textContent = String(message ?? "");
   $("error").hidden = !message;
+  $("connectError").textContent = String(message ?? "");
+  $("connectError").hidden = !message;
 };
 
 const processLabels = {Starting:"Iniciando", Stopping:"Parando", RetryPending:"Aguardando nova tentativa", Stopped:"Parado"};
 const connectionLabels = {Listening:"Aguardando clientes", Connected:"Conectado", Connecting:"Conectando", Disconnected:"Desconectado"};
 const systems = {windows:"Windows", macos:"macOS", linux:"Linux", freebsd:"FreeBSD", unknown:"Sistema desconhecido"};
 
+function openConnection(role) {
+  if (!ready || active) return;
+  form.elements.mode.value = role;
+  manual = false;
+  errors("");
+  controls();
+  drawDesk(lastProfile);
+  $("connectionDialog").showModal();
+  if (role === "client" && !$("discover").disabled) $("discover").click();
+}
+$("connectionDialog").addEventListener("close", () => {
+  discoveryGeneration++;
+  $("discover").disabled = false;
+});
+$("openConnect").onclick = () => openConnection("client");
+$("share").onclick = () => openConnection("server");
+$("openConnections").onclick = () => $("connections").showModal();
+$("openDiagnostics").onclick = () => $("diagnosticDialog").showModal();
+for (const button of document.querySelectorAll("[data-close]"))
+  button.onclick = () => button.closest("dialog").close();
+for (const button of document.querySelectorAll("[data-category]")) {
+  button.onclick = () => {
+    for (const item of document.querySelectorAll("[data-category]")) {
+      const selected = item === button;
+      $("category-" + item.dataset.category).hidden = !selected;
+      item.setAttribute("aria-pressed", String(selected));
+    }
+  };
+}
+$("invitation").addEventListener("cancel", e => e.preventDefault());
 function controls() {
   const client = mode() === "client";
-  $("serverPanel").hidden = client;
+  $("openConnect").hidden = active;
+  $("openConnect").disabled = $("share").disabled = !ready || submitting;
+  $("share").hidden = active;
+  $("openConnections").hidden = !active;
+  $("diagnostics").querySelector("button:not([type])").textContent = active ? "Aplicar e reiniciar" : "Aplicar";
+  $("connectTitle").textContent = client ? "Conectar a um servidor" : "Compartilhar teclado e mouse";
+  $("networkList").hidden = manual;
+  $("networkTab").setAttribute("aria-pressed", String(!manual));
+  $("manual").setAttribute("aria-pressed", String(manual));
+  $("serverPanel").hidden = client || !active;
   $("discoveryPanel").hidden = !client;
   $("hostLabel").hidden = !client;
   $("manualFields").hidden = active || (client && !manual);
@@ -32,7 +74,8 @@ function controls() {
   $("destination").textContent = selectedName || host;
   if (client && active && lastProfile?.connection === "Connected")
     $("destination").textContent = "Conectado a " + (selectedName || host);
-  $("stop").textContent = client ? "Desconectar" : "Parar servidor";
+  const connecting = client && active && lastProfile?.connection !== "Connected";
+  $("stop").textContent = client ? (connecting ? "Cancelar tentativa" : "Desconectar") : "Parar servidor";
   $("host").required = client;
   for (const input of [...form.elements.mode, $("port"), $("host")]) input.disabled = active || submitting;
   $("start").hidden = active || (client && !manual && !host);
@@ -41,6 +84,7 @@ function controls() {
   $("stop").hidden = !active;
   $("restart").hidden = !active;
   for (const button of document.querySelectorAll("[data-action]")) button.disabled = !ready;
+  document.querySelector('[data-action="exportServer"]').disabled = !ready || !!lastProfile?.externalConfig;
   for (const button of $("servers").querySelectorAll("button")) button.disabled = active || submitting;
 }
 let drag, waitingId, waitingForMove, waitTimer, keyboardMoveName;
@@ -455,10 +499,6 @@ for (const [button, accept] of [["allowInvite", true], ["denyInvite", false]]) {
     if (id) send({action:"decideInvitation", id, accept});
   });
 }
-$("copyLogs").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText([...$("logs").children].map(row => row.textContent).join("\n")); }
-  catch { errors("Não foi possível copiar. Selecione e copie as linhas da atividade."); }
-});
 const inputOptions = $("inputOptions");
 let inputDirty = false;
 function fillInput(values) {
@@ -579,7 +619,6 @@ function applyState(s) {
   diagnostics.update(s);
   network.update(s);
   window.serverEditorUI?.update(s);
-  document.querySelector('[data-action="exportServer"]').disabled = !!s.externalConfig;
   $("layoutsNotice").hidden = !s.missingLayouts;
   $("missingLayouts").textContent = s.missingLayouts || "";
   $("ignoreLayouts").disabled = !s.writable;
@@ -590,6 +629,7 @@ function applyState(s) {
   $("fingerprint").textContent = s.fingerprint || "Certificado local indisponível.";
   const invitation = s.invitation;
   $("invitation").hidden = !invitation?.id;
+  if (!invitation?.id && $("invitation").open) $("invitation").close();
   if (invitation?.id) {
     const certificate = invitation.kind === "certificate";
     $("inviteTitle").textContent = certificate ? "Confiar neste certificado?" : "Adicionar computador à mesa?";
@@ -598,6 +638,8 @@ function applyState(s) {
       "Um computador pediu acesso. A inclusão reinicia o compartilhamento.";
     $("inviteIdentity").textContent = invitation.identity;
     $("allowInvite").textContent = certificate ? "Confiar" : "Adicionar computador";
+    if (!$("invitation").open) $("invitation").showModal();
+
   }
   ready = true;
   active = s.process !== "Stopped";
@@ -608,19 +650,38 @@ function applyState(s) {
   }
   if (!lastProfile || active || lastProfile.port !== s.port) $("port").value = s.port;
   lastProfile = s;
+  if (active && $("connectionDialog").open) $("connectionDialog").close();
+  if (!active && $("connections").open) $("connections").close();
+  const peers = s.mode === "server" ? (s.clients || []) : s.host ? [s.host] : [];
+  $("peers").replaceChildren(...(peers.length ? peers : ["Nenhum computador conectado."]).map(name => {
+    const row = document.createElement("li");
+    row.textContent = name;
+    return row;
+  }));
+  $("openConnections").textContent = s.mode === "server" ? "Conexões (" + peers.length + ")" : "Sessão";
+
   drawDesk(s);
   $("device").textContent = s.name;
   $("tls").textContent = s.tls ? "TLS habilitado" : "TLS desabilitado";
   $("status").textContent = s.process === "Stopped" && s.mode === "client"
     ? "Desconectado" : processLabels[s.process] ?? connectionLabels[s.connection] ?? s.process;
   $("status").dataset.live = String(s.process === "Started" && ["Listening","Connected"].includes(s.connection));
+  if (s.mode === "server" && s.connection === "Listening" && peers.length)
+    $("status").textContent = peers.length === 1 ? "Compartilhando com " + peers[0] : "Compartilhando com " + peers.length + " computadores";
+  $("status").dataset.connection = s.process === "Started" ? (s.connection === "Listening" && peers.length ? "Connected" : s.connection) : s.process;
   controls();
 }
 $("dismissLayouts").addEventListener("click", () => send({action:"dismissLayouts",remember:false}));
 $("ignoreLayouts").addEventListener("click", () => send({action:"dismissLayouts",remember:true}));
 const activityChannel = window.BroadcastChannel ? new BroadcastChannel("deskonnect-activity") : null;
+const logView = createLogView(errors);
+function clearLogs() {
+  logView.replace([]);
+  activityChannel?.postMessage({lines:[]});
+}
 if (activityChannel) activityChannel.onmessage = ({data}) => {
-  if (data === "snapshot") activityChannel.postMessage({lines:[...$("logs").children].map(row => row.textContent)});
+  if (data === "snapshot") activityChannel.postMessage({lines:logView.snapshot()});
+  if (data === "clear") clearLogs();
 };
 $("openActivity").addEventListener("click", () => invoke("open_activity").catch(errors));
 $("helpTopic").addEventListener("change", async event => {
@@ -634,12 +695,7 @@ $("helpTopic").addEventListener("change", async event => {
 });
 function appendLog(line) {
   activityChannel?.postMessage({line});
-  $("logEmpty").hidden = true;
-  const entry = document.createElement("li");
-  entry.textContent = line;
-  const logs = $("logs");
-  logs.prepend(entry);
-  if (logs.childElementCount > 300) logs.lastElementChild.remove();
+  logView.append(line);
 }
 async function send(request) {
   try {
@@ -672,6 +728,8 @@ function showServers(servers) {
       // Announced TLS and identity are informational. Only the user-selected endpoint is copied.
       $("host").value = server.host;
       $("port").value = server.port;
+      for (const item of $("servers").children) item.removeAttribute("data-selected");
+      row.dataset.selected = "true";
       selectedName = name.textContent;
       manual = false;
       controls();
@@ -682,13 +740,15 @@ function showServers(servers) {
   }
 }
 
+$("networkTab").onclick = () => { manual = false; controls(); };
 $("manual").addEventListener("click", () => {
-  manual = !manual;
+  manual = true;
   controls();
   if (manual) $("host").focus();
 });
 $("host").addEventListener("input", () => { selectedName = ""; });
 $("discover").addEventListener("click", async () => {
+  const generation = ++discoveryGeneration;
   const refresh = $("discover");
   refresh.disabled = true;
   errors("");
@@ -696,6 +756,7 @@ $("discover").addEventListener("click", async () => {
   $("discoveryMessage").textContent = "Buscando servidores na rede…";
   try {
     const result = await invoke("discover", {known:$("known").checked});
+    if (generation !== discoveryGeneration) return;
     showServers(result.servers);
     let resultText = "Nenhum servidor encontrado. Você também pode informar o endereço do servidor.";
     if (result.servers.length === 1) resultText = "1 servidor encontrado.";
@@ -703,10 +764,11 @@ $("discover").addEventListener("click", async () => {
     $("discoveryMessage").textContent = result.multicastUnavailable
       ? "A descoberta multicast está indisponível nesta rede. " + resultText : resultText;
   } catch (error) {
+    if (generation !== discoveryGeneration) return;
     $("discoveryMessage").textContent = "A busca não foi concluída.";
     errors(error);
   } finally {
-    refresh.disabled = false;
+    if (generation === discoveryGeneration) refresh.disabled = false;
   }
 });
 form.addEventListener("submit", async event => {
@@ -726,6 +788,8 @@ for (const button of document.querySelectorAll("[data-action]")) {
 const pages = [...document.querySelectorAll("[data-page]")];
 for (const button of pages) {
   button.addEventListener("click", () => {
+    if (!window.serverEditorUI.leave()) return;
+    document.querySelector("main").scrollTop = 0;
     for (const tab of pages) {
       const selected = button === tab;
       $(tab.dataset.page).hidden = !selected;
@@ -734,7 +798,7 @@ for (const button of pages) {
     }
   });
 }
-$("clearLogs").addEventListener("click", () => { $("logs").replaceChildren(); $("logEmpty").hidden = false; activityChannel?.postMessage({lines:[]}); });
+$("clearLogs").addEventListener("click", clearLogs);
 
 async function initialize() {
   controls();
@@ -765,6 +829,8 @@ async function initialize() {
       else $("exportPath").textContent = payload.Ok;
     });
     await listen("desktop-closed", () => {
+      for (const dialog of document.querySelectorAll("dialog[open]:not(#serverEditor)")) dialog.close();
+      $("invitation").hidden = true;
       $("profileControls").disabled = true;
       window.serverEditorUI?.offline();
       configSource.offline();

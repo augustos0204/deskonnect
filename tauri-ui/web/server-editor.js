@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (() => {
   const id = name => document.getElementById(name);
-  const dialog = id("serverEditor"), form = id("serverRules"), message = id("serverEditorMessage");
+  const editor = id("serverEditor"), form = id("serverRules"), message = id("serverEditorMessage");
   const types = ["Pressionar tecla", "Soltar tecla", "Enviar tecla", "Ir para computador",
     "Trocar em direção", "Próximo computador", "Bloquear cursor", "Reiniciar conexões",
     "Pressionar botão do mouse", "Soltar botão do mouse", "Enviar botão do mouse"];
@@ -129,9 +129,32 @@
     renderShortcuts();
     access();
   }
+  function selectSection(key) {
+    for (const section of form.querySelectorAll("[data-rules]")) section.hidden = section.dataset.rules !== key;
+    for (const button of form.querySelectorAll("[data-rule]")) button.setAttribute("aria-pressed", String(button.dataset.rule === key));
+  }
+  for (const button of form.querySelectorAll("[data-rule]")) button.onclick = () => selectSection(button.dataset.rule);
+  form.addEventListener("invalid", event => {
+    const section = event.target.closest("[data-rules]");
+    if (section) selectSection(section.dataset.rules);
+  }, true);
+  let returnPage, opener;
   for (const open of document.querySelectorAll("[data-server-editor]")) {
     open.disabled = true;
-    open.onclick = () => { load(); dialog.showModal(); };
+    open.onclick = () => {
+      opener = open;
+      returnPage = document.querySelector("[data-page][aria-current=page]");
+      load();
+      selectSection("sharing");
+      for (const page of document.querySelectorAll("[data-page]")) {
+        id(page.dataset.page).hidden = true;
+        if (page.dataset.page === "preferences") page.setAttribute("aria-current","page");
+        else page.removeAttribute("aria-current");
+      }
+      editor.hidden = false;
+      editor.closest("main").scrollTop = 0;
+      id("closeEditor").focus();
+    };
   }
   id("addShortcut").onclick = () => {
     dirty = true;
@@ -154,13 +177,21 @@
   };
   const discard = () => !dirty || window.confirm("Descartar as alterações locais?");
   id("reloadServer").onclick = () => { if (discard()) load(); };
-  id("closeEditor").onclick = () => { if (discard()) dialog.close(); };
-  dialog.oncancel = event => { if (pending || !discard()) event.preventDefault(); };
+  function leave() {
+    if (editor.hidden) return true;
+    if (pending || !discard()) return false;
+    editor.hidden = true;
+    return true;
+  }
+  id("closeEditor").onclick = () => {
+    if (leave()) { returnPage.click(); opener.focus(); }
+  };
   window.serverEditorUI = {
+    leave,
     update(state) {
       profile = state;
       for (const open of document.querySelectorAll("[data-server-editor]")) open.disabled = !state.serverOptions;
-      if (!dialog.open) return;
+      if (editor.hidden) return;
       access();
       if (!pending && state.editorRevision !== revision) {
         if (!dirty) load();
