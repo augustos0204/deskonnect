@@ -27,13 +27,23 @@ function Remove-Daemon {
 function Update-ServerFirewall($remove) {
     $name = 'NoctaCore.Deskonnect.CLI.Server'
     $core = Join-Path $current 'deskonnect-core.exe'
+    $scope = @{
+        PolicyStore = 'PersistentStore'
+        Name = $name
+        Direction = 'Inbound'
+        Action = 'Allow'
+        Profile = @('Private', 'Public')
+        RemoteAddress = 'LocalSubnet'
+        Protocol = 'TCP'
+        Program = $core
+    }
     $rule = Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Name -eq $name
     if ($rule) {
         if (($rule | Get-NetFirewallApplicationFilter).Program -ne $core) { throw 'foreign firewall rule' }
         if ($remove) { $rule | Remove-NetFirewallRule }
+        else { Set-NetFirewallRule @scope | Out-Null }
     } elseif (!$remove) {
-        New-NetFirewallRule -PolicyStore PersistentStore -Name $name -DisplayName 'Deskonnect CLI Server (LAN)' `
-            -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -Program $core | Out-Null
+        New-NetFirewallRule @scope -DisplayName 'Deskonnect CLI Server (LAN)' | Out-Null
     }
 }
 function Clear-Directory($dir) {

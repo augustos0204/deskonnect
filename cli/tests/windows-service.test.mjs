@@ -68,12 +68,21 @@ test('native transaction copies verified files, restores a failed update and rem
       const invocation = script.slice(script.lastIndexOf('Invoke-DaemonChange '));
       const mocks = `
 function Get-NetFirewallRule { if (Test-Path "$env:TEST_STATE.rule") { return [pscustomobject]@{Name='NoctaCore.Deskonnect.CLI.Server'} } }
-function Get-NetFirewallApplicationFilter { @{ Program=[IO.File]::ReadAllText("$env:TEST_STATE.rule") } }
+function Get-NetFirewallApplicationFilter { @{ Program=[IO.File]::ReadAllLines("$env:TEST_STATE.rule")[0] } }
 function Remove-NetFirewallRule { Remove-Item -LiteralPath "$env:TEST_STATE.rule" }
-function New-NetFirewallRule($Program, $Profile, $RemoteAddress, $Protocol, $Direction, $Action) {
-  if ($Profile -ne 'Private' -or $RemoteAddress -ne 'LocalSubnet' -or $Protocol -ne 'TCP' -or
+function Save-TestFirewallRule($Program, $Profile, $RemoteAddress, $Protocol, $Direction, $Action, $Name, $PolicyStore) {
+  if ($Name -ne 'NoctaCore.Deskonnect.CLI.Server' -or $PolicyStore -ne 'PersistentStore') { throw 'unexpected firewall rule' }
+  if (($Profile -join ',') -ne 'Private,Public' -or $RemoteAddress -ne 'LocalSubnet' -or $Protocol -ne 'TCP' -or
       $Direction -ne 'Inbound' -or $Action -ne 'Allow') { throw 'unexpected firewall scope' }
-  [IO.File]::WriteAllText("$env:TEST_STATE.rule", $Program)
+  [IO.File]::WriteAllText("$env:TEST_STATE.rule", $Program + [char]10 + ($Profile -join ','))
+}
+function New-NetFirewallRule($Program, $Profile, $RemoteAddress, $Protocol, $Direction, $Action, $Name, $PolicyStore, $DisplayName) {
+  if (Test-Path "$env:TEST_STATE.rule") { throw 'duplicate firewall rule' }
+  Save-TestFirewallRule @PSBoundParameters
+}
+function Set-NetFirewallRule($Program, $Profile, $RemoteAddress, $Protocol, $Direction, $Action, $Name, $PolicyStore) {
+  if (!(Test-Path "$env:TEST_STATE.rule")) { throw 'missing firewall rule' }
+  Save-TestFirewallRule @PSBoundParameters
 }
 function Get-Daemon {
   if (Test-Path -LiteralPath $env:TEST_STATE) {
@@ -103,7 +112,9 @@ $root = $env:TEST_ROOT
     const install = async () => installWindowsService(stage, await mkdtemp(path.join(root, 'work')), env, log, launch);
     const remove = () => uninstallWindowsService(env, log, launch);
     await install();
-    assert.equal(await readFile(state + '.rule', 'utf8'), path.join(installRoot, 'app', 'deskonnect-core.exe'));
+    const core = path.join(installRoot, 'app', 'deskonnect-core.exe');
+    assert.equal(await readFile(state + '.rule', 'utf8'), core + '\nPrivate,Public');
+    await writeFile(state + '.rule', core + '\nPrivate');
     assert.equal(await readFile(current, 'utf8'), 'first build');
     assert.equal(await readFile(path.join(installRoot, 'app/plugins/qt.dll'), 'utf8'), 'first build');
     await assert.rejects(access(path.join(installRoot, 'app/deskonnect-desktop.exe')));
@@ -114,6 +125,7 @@ $root = $env:TEST_ROOT
     assert.equal(JSON.parse(await readFile(state)).State, 'Running');
     failStart = false;
     await install();
+    assert.equal(await readFile(state + '.rule', 'utf8'), core + '\nPrivate,Public');
     assert.equal(await readFile(current, 'utf8'), 'update');
     tamper = true;
     await assert.rejects(install(), /verificar ou copiar/);

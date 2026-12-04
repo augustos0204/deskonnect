@@ -581,7 +581,7 @@ exit $process.ExitCode`;
       83: 'Falha ao verificar ou copiar os arquivos do build para Program Files.',
       84: 'Falha ao registrar ou iniciar o serviço. Consulte o log Sistema no Visualizador de Eventos.',
       85: 'Falha ao restaurar o serviço anterior. Verifique o serviço Deskonnect e repita a instalação.',
-      86: 'Falha ao configurar a regra de entrada do Firewall do Windows para o servidor na rede privada.',
+      86: 'Falha ao configurar a regra de entrada do Firewall do Windows para o servidor na sub-rede local (perfis Privado e Público).',
       1223: 'Autorização do Windows cancelada. O serviço não foi alterado.'
     }[error.exitCode];
     if (message) throw new Error(message, {cause: error});
