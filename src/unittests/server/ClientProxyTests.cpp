@@ -21,6 +21,7 @@
 
 #include <QByteArray>
 #include <QTest>
+#include "deskflow/ipc/LayoutChannel.h"
 
 namespace {
 
@@ -62,9 +63,13 @@ public:
   {
   }
 
-  uint32_t read(void *, uint32_t) override
+  QByteArray incoming;
+  uint32_t read(void *target, uint32_t size) override
   {
-    return 0;
+    const auto n = std::min(qsizetype(size), incoming.size());
+    memcpy(target, incoming.constData(), n);
+    incoming.remove(0, n);
+    return uint32_t(n);
   }
 
   void flush() override
@@ -220,6 +225,64 @@ void ClientProxyTests::keyUp()
   ProxyUnderTest test(minor);
   test.proxy->keyUp(kKey, kMask, kButton);
   QCOMPARE(test.stream->take(), expected);
+}
+
+void ClientProxyTests::layoutNegotiation()
+{
+  struct Peer : ClientProxy1_0 {
+    using ClientProxy1_0::ClientProxy1_0;
+    bool poll() { return parseMessage(reinterpret_cast<const uint8_t *>("KMLQ")); }
+  };
+  MockEventQueue events;
+  auto *stream = new CapturingStream;
+  Peer peer("client", stream, &events);
+  stream->take();
+  deskonnect::layout::mailbox().snapshot = QJsonObject{{"revision", "known"}, {"external", false}};
+  QVERIFY(!peer.poll()); // Unadmitted connections never receive a map.
+  peer.offerLayout("canonical", false);
+  QVERIFY(stream->take().isEmpty()); // No proprietary frame before a negotiated poll.
+  stream->incoming = QByteArray::fromHex("00000001") + "x";
+  QVERIFY(peer.poll()); // Read-only peer cannot submit even with a nonempty payload.
+  auto frame = stream->take();
+  QVERIFY(frame.startsWith("KMLS"));
+  auto map = deskonnect::layout::decode(QString::fromLatin1(frame.mid(8)));
+  QCOMPARE(map.value("revision").toString(), QString("known"));
+  QCOMPARE(map.value("peer").toString(), QString("canonical"));
+  QVERIFY(!map.value("editable").toBool());
+  peer.offerLayout("canonical", true);
+  stream->incoming = QByteArray(4, 0);
+  QVERIFY(peer.poll());
+  QVERIFY(deskonnect::layout::decode(QString::fromLatin1(stream->take().mid(8))).value("editable").toBool());
+  stream->incoming = QByteArray(4, 0);
+  QVERIFY(peer.poll());
+  QVERIFY(stream->take().isEmpty()); // Same revision and permission.
+  const QJsonObject receipt{{"id", "request-1"}, {"accepted", true}};
+  deskonnect::layout::mailbox().snapshot = QJsonObject{
+      {"revision", "updated"}, {"receipts", QJsonObject{{"canonical", receipt}}}};
+  auto readMap = [](Peer &client, CapturingStream *transport) {
+    transport->incoming = QByteArray(4, 0);
+    if (!client.poll()) return QJsonObject{};
+    return deskonnect::layout::decode(QString::fromLatin1(transport->take().mid(8)));
+  };
+  QCOMPARE(readMap(peer, stream).value("receipt").toObject(), receipt);
+  auto *secondStream = new CapturingStream;
+  Peer second("second", secondStream, &events);
+  secondStream->take();
+  second.offerLayout("second", true);
+  const auto secondMap = readMap(second, secondStream);
+  QCOMPARE(secondMap.value("revision").toString(), QString("updated"));
+  QVERIFY(!secondMap.contains("receipts"));
+  QVERIFY(!secondMap.value("receipt").isObject());
+  auto *reconnectedStream = new CapturingStream;
+  Peer reconnected("client", reconnectedStream, &events);
+  reconnectedStream->take();
+  reconnected.offerLayout("canonical", true);
+  const auto restored = readMap(reconnected, reconnectedStream);
+  QCOMPARE(restored.value("revision").toString(), QString("updated"));
+  QCOMPARE(restored.value("receipt").toObject(), receipt);
+  stream->incoming = QByteArray::fromHex("7fffffff");
+  QVERIFY(!peer.poll());
+  deskonnect::layout::mailbox().snapshot = {};
 }
 
 QTEST_MAIN(ClientProxyTests)

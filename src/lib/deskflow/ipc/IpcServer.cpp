@@ -63,26 +63,16 @@ void IpcServer::handleReadyRead()
   const auto clientSocket = qobject_cast<QLocalSocket *>(sender());
   LOG_VERBOSE("%s ipc server ready to read data", m_typeName.constData());
 
-  QByteArray data = clientSocket->readAll();
-  if (data.isEmpty()) {
-    LOG_WARN("%s ipc server got empty message", m_typeName.constData());
-    return;
-  }
-
-  // we don't handle incomplete messages yet; each socket read must have delimiters.
-  if (!data.contains('\n')) {
-    LOG_WARN("%s ipc server got incomplete message: %s", m_typeName.constData(), data.constData());
-    return;
-  }
-
-  // each message is delimited by a newline to keep the protocol super simple.
-  while (data.contains('\n')) {
-    const auto index = data.indexOf('\n');
-    QByteArray messageData = data.left(index);
-    data.remove(0, index + 1);
-    QString message = QString::fromUtf8(messageData);
+  while (clientSocket->canReadLine()) {
+    const auto messageData = clientSocket->readLine(65537);
+    if (messageData.size() >= 65536 || !messageData.endsWith('\n')) {
+      clientSocket->abort();
+      return;
+    }
+    QString message = QString::fromUtf8(messageData.trimmed());
     processMessage(clientSocket, message);
   }
+  if (clientSocket->bytesAvailable() >= 65536) clientSocket->abort();
 }
 
 void IpcServer::handleDisconnected()

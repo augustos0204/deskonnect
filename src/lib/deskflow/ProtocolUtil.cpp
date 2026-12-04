@@ -513,6 +513,15 @@ uint32_t ProtocolUtil::readVectorSize(deskflow::IStream *stream)
   return size;
 }
 
+bool ProtocolUtil::readBoundedString(deskflow::IStream *stream, std::string &value, uint32_t limit)
+{
+  const auto size = read4BytesInt(stream);
+  if (size > limit) return false;
+  value.resize(size);
+  if (size) read(stream, value.data(), size);
+  return true;
+}
+
 void ProtocolUtil::readBytes(deskflow::IStream *stream, uint32_t len, std::string *destination)
 {
   // read the string length

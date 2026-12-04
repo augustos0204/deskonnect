@@ -22,6 +22,8 @@
 #include "net/TCPSocket.h"
 #include "server/ClientListener.h"
 #include "server/ClientProxy.h"
+#include "server/ClientProxy1_0.h"
+#include "deskflow/ipc/LayoutChannel.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
 
@@ -1073,6 +1075,12 @@ void Server::sendOptions(BaseClientProxy *client) const
     }
   }
 
+  if (auto *peer = dynamic_cast<ClientProxy1_0 *>(client); peer && m_clientListener) {
+    // Advertise only after admission. Deskflow ignores unknown option/value pairs.
+    peer->offerLayout(getName(client), m_clientListener->securityLevel() == SecurityLevel::PeerAuth);
+    optionsList.push_back(deskonnect::layout::capability);
+    optionsList.push_back(1);
+  }
   // send the options
   client->resetOptions();
   client->setOptions(optionsList);

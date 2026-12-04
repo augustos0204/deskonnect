@@ -5,6 +5,7 @@
  */
 
 #include "CoreIpcServer.h"
+#include "LayoutChannel.h"
 
 #include "base/Log.h"
 #include "common/Constants.h"
@@ -29,7 +30,13 @@ CoreIpcServer &CoreIpcServer::instance()
 
 void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts)
 {
-  Q_UNUSED(parts)
+  if ((command == "layoutPublish" || command == "layoutMove") && parts.size() == 2) {
+    auto &box = deskonnect::layout::mailbox();
+    const auto value = deskonnect::layout::decode(parts.at(1));
+    QMutexLocker lock(&box.mutex);
+    (command == "layoutPublish" ? box.snapshot : box.outgoing) = value;
+    return;
+  }
   if (command == QStringLiteral("stop")) {
     LOG_DEBUG("core ipc server got stop message");
     writeToClientSocket(clientSocket, QStringLiteral("ok"));

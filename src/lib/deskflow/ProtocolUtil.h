@@ -64,6 +64,8 @@ public:
   */
   static bool readf(deskflow::IStream *, const char *fmt, ...);
 
+  static bool readBoundedString(deskflow::IStream *, std::string &, uint32_t limit);
+
 private:
   static void vwritef(deskflow::IStream *, const char *fmt, uint32_t size, va_list);
   static void vreadf(deskflow::IStream *, const char *fmt, va_list);

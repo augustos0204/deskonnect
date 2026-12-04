@@ -21,6 +21,8 @@
 #include "io/IStream.h"
 
 #include <cstring>
+#include "deskflow/ipc/LayoutChannel.h"
+#include "deskflow/ipc/CoreIpc.h"
 
 //
 // ServerProxy
@@ -52,6 +54,11 @@ ServerProxy::ServerProxy(Client *client, deskflow::IStream *stream, IEventQueue 
 
 ServerProxy::~ServerProxy()
 {
+  if (m_layoutTimer) {
+    m_events->removeHandler(EventTypes::Timer, m_layoutTimer);
+    m_events->deleteTimer(m_layoutTimer);
+    deskonnect::layout::takeMove();
+  }
   setKeepAliveRate(-1.0);
   m_events->removeHandler(EventTypes::StreamInputReady, m_stream->getEventTarget());
   m_events->removeHandler(EventTypes::ClipboardSending, this);
@@ -215,6 +222,13 @@ ServerProxy::ConnectionResult ServerProxy::handleMessage(const uint8_t *code)
 
 ServerProxy::ConnectionResult ServerProxy::parseMessage(const uint8_t *code)
 {
+  if (m_layoutTimer && memcmp(code, "KMLS", 4) == 0) {
+    std::string payload;
+    if (!ProtocolUtil::readBoundedString(m_stream, payload, deskonnect::layout::maxPayload))
+      return ConnectionResult::Unknown;
+    ipcSendToClient("remoteLayout", QString::fromStdString(payload));
+    return ConnectionResult::Okay;
+  }
   using enum ConnectionResult;
 
   if (memcmp(code, kMsgDMouseMove, 4) == 0) {
@@ -771,6 +785,15 @@ void ServerProxy::setOptions()
 
   // update modifier table
   for (uint32_t i = 0, n = (uint32_t)options.size(); i < n; i += 2) {
+    if (options[i] == deskonnect::layout::capability && options[i + 1] == 1 && !m_layoutTimer) {
+      deskonnect::layout::takeMove();
+      m_layoutTimer = m_events->newTimer(1.0, nullptr);
+      m_events->addHandler(EventTypes::Timer, m_layoutTimer, [this](const auto &) {
+        const auto move = deskonnect::layout::takeMove();
+        const auto payload = move.isEmpty() ? std::string{} : deskonnect::layout::encode(move).toStdString();
+        ProtocolUtil::writef(m_stream, "KMLQ%s", &payload);
+      });
+    }
     KeyModifierID id = kKeyModifierIDNull;
     if (options[i] == kOptionModifierMapForShift) {
       id = kKeyModifierIDShift;

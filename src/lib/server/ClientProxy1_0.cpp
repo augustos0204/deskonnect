@@ -15,6 +15,8 @@
 #include "io/IStream.h"
 
 #include <cstring>
+#include "deskflow/ipc/CoreIpc.h"
+#include "deskflow/ipc/LayoutChannel.h"
 
 //
 // ClientProxy1_0
@@ -165,6 +167,29 @@ bool ClientProxy1_0::parseHandshakeMessage(const uint8_t *code)
 
 bool ClientProxy1_0::parseMessage(const uint8_t *code)
 {
+  if (memcmp(code, "KMLQ", 4) == 0 && !m_layoutPeer.empty()) {
+    std::string wire;
+    if (!ProtocolUtil::readBoundedString(getStream(), wire, 2048)) return false;
+    auto map = deskonnect::layout::snapshot();
+    if (map.isEmpty()) return true;
+    const auto peer = QString::fromStdString(m_layoutPeer);
+    map.insert("peer", peer);
+    map.insert("receipt", map.take("receipts").toObject().value(peer));
+    map.insert("editable", m_layoutAuthenticated && !map.value("external").toBool());
+    if (!wire.empty() && map.value("editable").toBool() && (!m_lastMove.isValid() || m_lastMove.hasExpired(500))) {
+      m_lastMove.start();
+      auto move = deskonnect::layout::decode(QString::fromStdString(wire));
+      move.insert("peer", peer); // Never take the sender name from the request.
+      ipcSendToClient("requestedLayout", deskonnect::layout::encode(move));
+    }
+    const auto encoded = deskonnect::layout::encode(map);
+    if (encoded != m_lastLayout && encoded.size() <= deskonnect::layout::maxPayload) {
+      auto payload = encoded.toStdString();
+      ProtocolUtil::writef(getStream(), "KMLS%s", &payload);
+      m_lastLayout = encoded;
+    }
+    return true;
+  }
   if (memcmp(code, kMsgDInfo, 4) == 0) {
     if (recvInfo()) {
       m_events->addEvent(Event(EventTypes::ComputerShapeChanged, getEventTarget()));
