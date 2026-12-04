@@ -686,7 +686,7 @@ export async function installDeskonnect(log, {service = process.platform === 'wi
     log.next();
     const build = path.join(work, 'build');
     const stage = path.join(work, 'app');
-    const config = ['--preset', 'desktop', '-B', build];
+    const config = ['--preset', 'distribution', '-B', build];
     if (os === 'win32') config.push('-DBUILD_INSTALLER=OFF', '-DOPENSSL_ROOT_DIR=' + env.OPENSSL_ROOT_DIR);
     if (os === 'linux') {
       const include = path.join(here, 'probe', 'linux-x11.cmake');

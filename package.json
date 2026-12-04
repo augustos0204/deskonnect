@@ -2,9 +2,10 @@
   "name": "deskonnect",
   "private": true,
   "scripts": {
+    "test:installer": "node --test distribution/npm/tests/npm-install.test.mjs",
     "configure": "cmake --preset desktop",
     "build": "npm run configure && cmake --build build/desktop --config Release --parallel 8 && node scripts/desktop.mjs install",
-    "package": "npm run configure && cmake --build build/desktop --config Release --target package --parallel 8",
+    "package": "cmake --preset distribution && cmake --build build/distribution --config Release --target package --parallel 8",
     "start": "node scripts/desktop.mjs start"
   },
   "dependencies": {

@@ -41,7 +41,7 @@ Build the `deskonnect-desktop` target for the Tauri application, native session 
 
 ### Deskonnect CLI
 
-Run `node cli/cli.mjs --help` from the checkout. The CLI uses the `desktop` CMake preset to build the desktop and installs the result in the directory where the command was invoked.
+Run `node cli/cli.mjs --help` from the checkout. The CLI uses the `distribution` CMake preset to build the desktop and installs the result in the directory where the command was invoked.
 
 To add a command, create a file such as `cli/commands/example.mjs`. Its filename without the extension becomes the command name. Export a `description` string for help and a `run(args)` function. The function receives the remaining arguments as an array and can return an exit code or a promise for one.
 

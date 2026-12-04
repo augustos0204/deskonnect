@@ -9,7 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 test('deskonnect install runs preflight and builds the shipped source in isolation', {
-  skip: process.env.DESKONNECT_TEST_BUILD !== '1',
+  skip: process.env.DESKONNECT_TEST_BUILD !== '1' && process.env.npm_lifecycle_event !== 'test:installer',
   timeout: 45 * 60_000
 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'deskonnect npm e2e-'));
@@ -17,7 +17,8 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
   const env = {...process.env, npm_config_cache: path.join(root, 'cache'), npm_config_audit: 'false',
                npm_config_fund: 'false'};
   let tarball = process.env.DESKONNECT_TEST_PACKAGE;
-  if (!tarball) {
+  if (tarball) tarball = path.resolve(tarball);
+  else {
     execFileSync(process.execPath, [path.resolve(import.meta.dirname, '../pack.mjs')], {cwd: root, env});
     tarball = path.join(root, (await readdir(root)).find(f => f.endsWith('.tgz')));
   }
@@ -50,10 +51,10 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
   assert.match(failed.stdout + failed.stderr, /ERRO +Deskonnect \/ Verificando ferramentas e SDKs/);
   assert.doesNotMatch(failed.stdout + failed.stderr, /Instalação concluída/);
   if (process.platform === 'win32') {
-    assert.match(failed.stdout + failed.stderr, /Qt 6.7\+ para MSVC: componentes não encontrados: .*Widgets/);
+    assert.match(failed.stdout + failed.stderr, /Qt 6.7\+ para MSVC: componentes não encontrados: .*Network/);
     assert.match(failed.stdout + failed.stderr, /OpenSSL 3 de desenvolvimento não encontrado/);
   } else {
-    assert.match(failed.stdout + failed.stderr, /Qt >= 6.7, componente Widgets/);
+    assert.match(failed.stdout + failed.stderr, /Qt >= 6.7, componente Network/);
     assert.match(failed.stdout + failed.stderr, /OpenSSL >= 3/);
   }
 
@@ -64,7 +65,17 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
   const mac = process.platform === 'darwin';
   const bundle = path.join(destination, mac ? 'Deskonnect.app' : 'Deskonnect');
   const bin = path.join(bundle, mac ? 'Contents/MacOS' : process.platform === 'win32' ? '' : 'bin');
-  await access(path.join(bin, 'deskonnect-desktop' + (process.platform === 'win32' ? '.exe' : '')));
+  const verify = () => npm(['exec', '--offline', '--', 'deskonnect', 'verify'], destination, env);
+  const verified = verify();
+  assert.equal(verified.status, 0, verified.stdout + verified.stderr);
+  assert.match(verified.stdout, /Instalação local verificada/);
+  const launcher = path.join(bin, mac ? 'Deskonnect' : process.platform === 'win32' ? 'deskonnect.exe' : 'deskonnect');
+  for (const [flag, expected] of [['-h', /Usage:/], ['--help', /Usage:/], ['-v', /Deskonnect/], ['--version', /Deskonnect/]]) {
+    const run = spawnSync(launcher, [flag], {encoding: 'utf8', timeout: 10000});
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, expected);
+  }
+  assert.equal(spawnSync(launcher, ['--unknown'], {timeout: 10000}).status, 3);
   if (process.platform === 'win32') {
     // Exercise the default Explorer entry without leaving a real tray running on the test machine.
     const tray = path.join(bin, 'deskonnect-desktop.exe');
@@ -78,5 +89,9 @@ test('deskonnect install runs preflight and builds the shipped source in isolati
     while (!(await access(marker).then(() => true, () => false)) && Date.now() < deadline) await delay(50);
     assert.equal((await readFile(marker, 'utf8')).toLowerCase(), tray.toLowerCase());
   }
-  if (mac) execFileSync('codesign', ['--verify', '--deep', '--strict', bundle]);
+  // Damage only the disposable installation and require an actionable failure.
+  await rm(path.join(bin, 'deskonnect-desktop' + (process.platform === 'win32' ? '.exe' : '')));
+  const incomplete = verify();
+  assert.equal(incomplete.status, 1);
+  assert.match(incomplete.stderr, /deskonnect-desktop/);
 });

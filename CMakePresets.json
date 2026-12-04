@@ -11,6 +11,24 @@
         "BUILD_INSTALLER": "ON",
         "BUILD_TESTS": "OFF"
       }
+    },
+    {
+      "name": "distribution",
+      "inherits": "desktop",
+      "displayName": "Deskonnect distribution",
+      "binaryDir": "${sourceDir}/build/distribution",
+      "cacheVariables": {
+        "CMAKE_DISABLE_FIND_PACKAGE_Qt6": "OFF"
+      }
+    },
+    {
+      "name": "core",
+      "binaryDir": "${sourceDir}/build/core",
+      "cacheVariables": {
+        "BUILD_TAURI_UI": "OFF",
+        "BUILD_INSTALLER": "OFF",
+        "BUILD_TESTS": "ON"
+      }
     }
   ]
 }

@@ -79,3 +79,7 @@ O semantic-release avalia os commits desde a última tag do Deskonnect. `fix: co
 Depois da publicação, qualquer pessoa com os pré-requisitos da plataforma pode executar `npm i @noctacore/deskonnect` e então `npx deskonnect install`.
 
 Consulte a [configuração oficial de Trusted Publishers do npm](https://docs.npmjs.com/trusted-publishers/) e a [integração do semantic-release com GitHub Actions](https://semantic-release.org/recipes/ci-configurations/github-actions/).
+
+## Verificação após a instalação
+
+Na pasta em que você executou `npx deskonnect install`, rode `npx --offline deskonnect verify`. A CLI verifica os arquivos do desktop e da biblioteca de sessão, executa o launcher e o core com `--version` e, no macOS, verifica a assinatura do bundle. O comando pode ser repetido com uma sessão em andamento. Uma falha retorna código diferente de zero e identifica o arquivo ou o comando que falhou.
