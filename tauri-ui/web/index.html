@@ -22,11 +22,17 @@
       <div class="desk" role="region" aria-label="Mapa de computadores" tabindex="0">
         <div id="screens" class="screens"></div>
       </div>
+      <section id="machinePanel" aria-labelledby="machineName" hidden>
+        <header><h2 id="machineName" tabindex="-1"></h2><button id="closeMachine" type="button">Fechar</button></header>
+        <dl id="machineFacts"></dl>
+      </section>
       <p id="mapNote" class="empty" hidden></p>
       <p id="moveStatus" role="status"></p>
-      <section id="approval" hidden aria-label="Solicitação de mudança">
+      <button type="button" id="requestManager" hidden>Solicitar permissão para organizar telas</button>
+      <div id="managers"></div>
+      <section id="approval" hidden aria-label="Permissão para organizar telas">
         <p id="moveQuestion"></p>
-        <button type="button" id="acceptMove">Autorizar e aplicar</button>
+        <button type="button" id="acceptMove">Permitir nesta conexão</button>
         <button type="button" id="denyMove">Recusar</button>
       </section>
       <form id="connect">
@@ -60,6 +66,7 @@
     </section>
     <section id="preferences" hidden>
       <header><h1>Configuração</h1></header>
+      <label class="privacy"><input type="checkbox" id="shareUser"> Compartilhar meu nome de usuário no mapa</label>
       <ul class="controls">
         <li><div><strong>Preferências do Deskonnect</strong><p>Segurança, rede, logs, idioma e serviço do Windows.</p></div><button type="button" data-action="settings">Editar preferências</button></li>
         <li><div><strong>Computadores e atalhos</strong><p>Topologia, clipboard, aliases e regras de troca.</p></div><button type="button" data-action="topology">Configurar servidor</button></li>

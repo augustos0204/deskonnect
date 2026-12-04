@@ -35,11 +35,12 @@ void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &co
     Q_EMIT layoutReloadRequested(parts.at(1));
     return;
   }
-  if ((command == "layoutPublish" || command == "layoutMove") && parts.size() == 2) {
+  if ((command == "layoutPublish" || command == "layoutMove" || command == "layoutIdentity") && parts.size() == 2) {
     auto &box = deskonnect::layout::mailbox();
     const auto value = deskonnect::layout::decode(parts.at(1));
     QMutexLocker lock(&box.mutex);
-    (command == "layoutPublish" ? box.snapshot : box.outgoing) = value;
+    if (command == "layoutIdentity") box.identity = value;
+    else (command == "layoutPublish" ? box.snapshot : box.outgoing) = value;
     return;
   }
   if (command == QStringLiteral("stop")) {

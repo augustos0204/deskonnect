@@ -226,6 +226,7 @@ ServerProxy::ConnectionResult ServerProxy::parseMessage(const uint8_t *code)
     std::string payload;
     if (!ProtocolUtil::readBoundedString(m_stream, payload, deskonnect::layout::maxPayload))
       return ConnectionResult::Unknown;
+    m_peerWantsIdentity = deskonnect::layout::decode(QString::fromStdString(payload)).value("machineDetails").toBool();
     ipcSendToClient("remoteLayout", QString::fromStdString(payload));
     return ConnectionResult::Okay;
   }
@@ -789,7 +790,16 @@ void ServerProxy::setOptions()
       deskonnect::layout::takeMove();
       m_layoutTimer = m_events->newTimer(1.0, nullptr);
       m_events->addHandler(EventTypes::Timer, m_layoutTimer, [this](const auto &) {
-        const auto move = deskonnect::layout::takeMove();
+        auto move = deskonnect::layout::takeMove();
+        if (move.isEmpty() && m_peerWantsIdentity) {
+          auto &box = deskonnect::layout::mailbox();
+          QMutexLocker lock(&box.mutex);
+          if (m_sentIdentity != box.identity) {
+            m_sentIdentity = box.identity;
+            move = m_sentIdentity;
+            move.insert("action", "identify");
+          }
+        }
         const auto payload = move.isEmpty() ? std::string{} : deskonnect::layout::encode(move).toStdString();
         ProtocolUtil::writef(m_stream, "KMLQ%s", &payload);
       });

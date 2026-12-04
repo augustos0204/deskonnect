@@ -69,6 +69,12 @@ python3 tauri-ui/tests/macos_bundle_smoke.py build/local/Deskonnect.app
 
 O servidor publica a disposição salva e os computadores conectados pela própria sessão. Com cliente e servidor Deskonnect atualizados, o cliente exibe esse mesmo mapa. Para mover uma tela, arraste-a até a borda livre de outra. O servidor pode fazer isso diretamente.
 
-Para editar pelo cliente, habilite TLS com verificação de certificado dos clientes no servidor e estabeleça a confiança entre as máquinas. Cada movimento aparece no servidor para aprovação e expira após 45 segundos. O cliente exibe a alteração quando o servidor a confirma. Se a disposição mudou durante o pedido, faça o movimento novamente no mapa atualizado. Aplicar a disposição durante o compartilhamento reinicia o core e os clientes podem se reconectar.
+Para editar pelo cliente, habilite TLS com verificação de certificados dos clientes no servidor e estabeleça a confiança entre as máquinas. Escolha **Solicitar permissão para organizar telas** no cliente e **Permitir nesta conexão** no servidor. O pedido de permissão expira após 45 segundos. O servidor pode revogar o acesso a qualquer momento. Reconectar exige uma nova autorização, mesmo com o mesmo nome e certificado.
+
+Com a permissão ativa, cada arraste atualiza as bordas no core em execução. O mapa muda após a confirmação do core, mantendo a sessão de teclado e mouse. Se duas pessoas moverem telas a partir da mesma revisão, quem recebeu a recusa pode repetir no mapa atualizado.
 
 Com servidor Deskflow, o cliente identifica a conexão e a disposição continua sob controle do servidor. Clientes Deskflow continuam usando o compartilhamento tradicional com um servidor Deskonnect. Configurações externas devem ser editadas no arquivo de origem.
+
+Cada monitor mostra o nome configurado e um ícone do sistema informado pela máquina. Abra **ⓘ** para consultar hostname, usuário compartilhado e duração da sessão quando disponíveis. Em **Configuração**, cada pessoa pode habilitar ou desabilitar **Compartilhar meu nome de usuário no mapa**. Essa opção começa desativada. Pares que não informam o sistema recebem um ícone genérico.
+
+Ao arrastar, a silhueta translúcida marca o encaixe válido mais próximo do ponteiro, inclusive no espaço vazio da mesa. Ao soltar, ela permanece até a confirmação ou recusa. As animações respeitam a preferência de movimento reduzido do sistema.

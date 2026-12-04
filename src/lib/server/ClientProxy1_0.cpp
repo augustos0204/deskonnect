@@ -14,6 +14,7 @@
 #include "deskflow/ProtocolUtil.h"
 #include "io/IStream.h"
 
+#include <QDateTime>
 #include <cstring>
 #include "deskflow/ipc/CoreIpc.h"
 #include "deskflow/ipc/LayoutChannel.h"
@@ -174,17 +175,34 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
     if (map.isEmpty()) return true;
     const auto peer = QString::fromStdString(m_layoutPeer);
     map.insert("peer", peer);
-    map.insert("receipt", map.take("receipts").toObject().value(peer));
-    map.insert("editable", m_layoutAuthenticated && !map.value("external").toBool());
-    if (!wire.empty() && map.value("editable").toBool() && (!m_lastMove.isValid() || m_lastMove.hasExpired(500))) {
+    map.insert("receipt", map.take("receipts").toObject().value(m_layoutSession));
+    const bool eligible = m_layoutAuthenticated && !map.value("external").toBool();
+    const bool manager = map.take("managers").toObject().value(m_layoutSession).toString() == peer && eligible;
+    map.insert("canRequestManager", eligible);
+    map.insert("editable", manager);
+    const auto incoming = deskonnect::layout::decode(QString::fromStdString(wire));
+    if (map.value("machineDetails").toBool() && incoming.value("action") == "identify") {
+      const QJsonObject info{{"os", incoming.value("os").toString().left(16)},
+                             {"hostname", incoming.value("hostname").toString().left(253)},
+                             {"user", incoming.value("user").toString().left(64)}, {"peer", peer}};
+      if (info != m_peerDetails && (!m_lastIdentification.isValid() || m_lastIdentification.hasExpired(400))) {
+        m_lastIdentification.start();
+        m_peerDetails = info;
+        ipcSendToClient("layoutDetails", deskonnect::layout::encode(info));
+      }
+    } else if (!wire.empty() && eligible && (!m_lastMove.isValid() || m_lastMove.hasExpired(500))) {
       m_lastMove.start();
-      auto move = deskonnect::layout::decode(QString::fromStdString(wire));
+      auto move = incoming;
       move.insert("peer", peer); // Never take the sender name from the request.
-      ipcSendToClient("requestedLayout", deskonnect::layout::encode(move));
+      move.insert("session", m_layoutSession);
+      if (move.value("action") == "requestManager" || (manager && move.value("action") == "moveScreen"))
+        ipcSendToClient("requestedLayout", deskonnect::layout::encode(move));
     }
     const auto encoded = deskonnect::layout::encode(map);
     if (encoded != m_lastLayout && encoded.size() <= deskonnect::layout::maxPayload) {
-      auto payload = encoded.toStdString();
+      map.insert("sentAt", QDateTime::currentMSecsSinceEpoch());
+      const auto timestamped = deskonnect::layout::encode(map);
+      auto payload = (timestamped.size() <= deskonnect::layout::maxPayload ? timestamped : encoded).toStdString();
       ProtocolUtil::writef(getStream(), "KMLS%s", &payload);
       m_lastLayout = encoded;
     }

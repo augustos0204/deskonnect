@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QString>
+#include <QUuid>
 #include <QElapsedTimer>
 
 #include "deskflow/Clipboard.h"
@@ -36,6 +38,8 @@ public:
     m_layoutPeer = canonicalName;
     m_layoutAuthenticated = authenticated;
   }
+
+  const QString &layoutSession() const { return m_layoutSession; }
 
   // IComputer
   bool getClipboard(ClipboardID id, IClipboard *) const override;
@@ -106,6 +110,9 @@ private:
 
   std::string m_layoutPeer;
   bool m_layoutAuthenticated = false;
+  const QString m_layoutSession = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  QElapsedTimer m_lastIdentification;
+  QJsonObject m_peerDetails;
   QString m_lastLayout;
   QElapsedTimer m_lastMove;
   ClientInfo m_info;

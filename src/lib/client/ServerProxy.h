@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <QJsonObject>
+
 #include "common/Enums.h"
 #include "deskflow/ClipboardChunk.h"
 #include "deskflow/ClipboardTypes.h"
@@ -130,6 +132,8 @@ private:
   double m_keepAliveAlarm = 0.0;
   EventQueueTimer *m_keepAliveAlarmTimer = nullptr;
 
+  bool m_peerWantsIdentity = false;
+  QJsonObject m_sentIdentity;
   EventQueueTimer *m_layoutTimer = nullptr;
   MessageParser m_parser = &ServerProxy::parseHandshakeMessage;
   IEventQueue *m_events = nullptr;

@@ -65,6 +65,16 @@ with tempfile.TemporaryDirectory() as directory:
                 bridge.stdin.flush()
 
             state = read_event("state")
+            machine = state["machines"][state["name"]]
+            assert machine["hostname"] and machine["os"] in ("windows", "macos", "linux", "freebsd", "unknown")
+            assert not state["shareUser"] and not machine["user"]
+            send({"action": "shareUser", "enabled": True})
+            shared = read_event("state")
+            assert shared["shareUser"] and shared["machines"][state["name"]]["user"] == shared["localUser"]
+            send({"action": "shareUser", "enabled": False})
+            private = read_event("state")
+            assert not private["machines"][state["name"]]["user"]
+            assert private["revision"] == state["revision"]
             move = dict(action="moveScreen", source="Atlas", anchor="bridge-test", side="down", revision=state["revision"])
             send(move)
             changed = read_event("state")

@@ -51,6 +51,7 @@ public:
   bool isFull() const;
   void commit();
   QString moveComputer(const QString &source, const QString &anchor, const QString &side);
+  int rows() const { return m_rows; }
   int columns() const { return m_columns; }
   int numComputers() const;
   QString getServerName() const;

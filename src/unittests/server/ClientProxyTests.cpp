@@ -15,6 +15,8 @@
 #include "server/ClientProxy1_7.h"
 #include "server/ClientProxy1_8.h"
 
+#include <QtEndian>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -252,19 +254,25 @@ void ClientProxyTests::layoutNegotiation()
   peer.offerLayout("canonical", true);
   stream->incoming = QByteArray(4, 0);
   QVERIFY(peer.poll());
-  QVERIFY(deskonnect::layout::decode(QString::fromLatin1(stream->take().mid(8))).value("editable").toBool());
+  const auto eligible = deskonnect::layout::decode(QString::fromLatin1(stream->take().mid(8)));
+  QVERIFY(eligible.value("canRequestManager").toBool());
+  QVERIFY(!eligible.value("editable").toBool());
   stream->incoming = QByteArray(4, 0);
   QVERIFY(peer.poll());
   QVERIFY(stream->take().isEmpty()); // Same revision and permission.
   const QJsonObject receipt{{"id", "request-1"}, {"accepted", true}};
   deskonnect::layout::mailbox().snapshot = QJsonObject{
-      {"revision", "updated"}, {"receipts", QJsonObject{{"canonical", receipt}}}};
+      {"revision", "updated"}, {"managers", QJsonObject{{peer.layoutSession(), "canonical"}}},
+      {"receipts", QJsonObject{{peer.layoutSession(), receipt}}}};
   auto readMap = [](Peer &client, CapturingStream *transport) {
     transport->incoming = QByteArray(4, 0);
     if (!client.poll()) return QJsonObject{};
     return deskonnect::layout::decode(QString::fromLatin1(transport->take().mid(8)));
   };
-  QCOMPARE(readMap(peer, stream).value("receipt").toObject(), receipt);
+  const auto granted = readMap(peer, stream);
+  QCOMPARE(granted.value("receipt").toObject(), receipt);
+  QVERIFY(granted.value("editable").toBool());
+  QVERIFY(!granted.contains("managers"));
   auto *secondStream = new CapturingStream;
   Peer second("second", secondStream, &events);
   secondStream->take();
@@ -279,7 +287,17 @@ void ClientProxyTests::layoutNegotiation()
   reconnected.offerLayout("canonical", true);
   const auto restored = readMap(reconnected, reconnectedStream);
   QCOMPARE(restored.value("revision").toString(), QString("updated"));
-  QCOMPARE(restored.value("receipt").toObject(), receipt);
+  QVERIFY(!restored.value("receipt").isObject());
+  QVERIFY(!restored.value("editable").toBool());
+  deskonnect::layout::mailbox().snapshot.remove("managers");
+  QVERIFY(!readMap(peer, stream).value("editable").toBool());
+  // A revoked peer cannot impersonate a manager by supplying a session or sender in its payload.
+  const auto forged = deskonnect::layout::encode({{"action", "moveScreen"}, {"peer", "canonical"},
+                                                 {"session", peer.layoutSession()}}).toLatin1();
+  auto length = qToBigEndian(quint32(forged.size()));
+  stream->incoming = QByteArray(reinterpret_cast<const char *>(&length), sizeof(length)) + forged;
+  QVERIFY(peer.poll());
+  QVERIFY(stream->take().isEmpty());
   stream->incoming = QByteArray::fromHex("7fffffff");
   QVERIFY(!peer.poll());
   deskonnect::layout::mailbox().snapshot = {};

@@ -1306,6 +1306,8 @@ void Server::handleClientDisconnected(BaseClientProxy *client)
 {
   // client has disconnected.  it might be an old client or an
   // active client.  we don't care so just handle it both ways.
+  if (auto *peer = dynamic_cast<ClientProxy1_0 *>(client))
+    ipcSendToClient("layoutPeerLeft", deskonnect::layout::encode({{"session", peer->layoutSession()}}));
   removeActiveClient(client);
   removeOldClient(client);
 

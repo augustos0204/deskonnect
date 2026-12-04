@@ -134,25 +134,34 @@ test("Minha mesa abre com o computador local e respeita posições e estados do 
 test("cliente move por borda, aguarda o servidor e usa o nome canônico recebido", async t => {
   const {page, doc, callbacks, calls, profile} = await desktop(() => ({servers:[]}));
   t.after(() => page.window.close());
-  const map = {revision:"r1", peer:"Cliente", editable:true, clients:["Cliente"], screens:[
+  const map = {revision:"r1", peer:"Cliente", canRequestManager:true, editable:true, clients:["Cliente"], screens:[
     {name:"Servidor", local:true, row:0, column:0}, {name:"Cliente", local:false, row:0, column:1}
   ]};
   const update = remoteMap => callbacks["desktop-update"]({payload:{type:"state", value:{
     ...profile, process:"Started", connection:"Connected", mode:"client", remoteMap}}});
-  update(map);
+  update({...map, editable:false});
+  assert.equal(doc.querySelector(".screen").draggable, false);
+  doc.getElementById("requestManager").click();
+  const grant = calls.at(-1).args.request;
+  assert.equal(grant.action, "requestManager");
+  update({...map, receipt:{id:grant.id, accepted:true, message:"Permitido"}});
+  assert.equal(doc.getElementById("requestManager").hidden, true);
   const [server, client] = doc.querySelectorAll(".screen");
   assert.equal(client.dataset.local, "true");
   assert.equal(server.querySelector("small").textContent, "Servidor");
   server.getBoundingClientRect = () => ({width:100,height:80,left:0,top:0});
   const transfer = {setData() {}};
-  const fire = (element, type) => element.dispatchEvent(Object.assign(new page.window.Event(type, {cancelable:true}), {
-    dataTransfer:transfer, clientX:50, clientY:79
+  const fire = (element, type, clientX = 50, clientY = 79) => element.dispatchEvent(Object.assign(new page.window.Event(type, {cancelable:true,bubbles:true}), {
+    dataTransfer:transfer, clientX, clientY
   }));
   fire(client,"dragstart");
   fire(server,"dragover");
-  assert.equal(server.dataset.edge,"down");
-  fire(server,"drop");
+  assert.equal(doc.querySelector(".monitor-preview").dataset.side,"down");
+  fire(doc.querySelector(".desk"),"dragover",50,150);
+  assert.equal(doc.querySelector(".monitor-preview").dataset.side,"down");
+  fire(doc.querySelector(".desk"),"drop",50,150);
   const move = calls.at(-1).args.request;
+  assert.ok(doc.querySelector(".monitor-preview"));
   assert.equal(move.action,"moveScreen");
   assert.equal(move.source,"Cliente");
   assert.equal(move.anchor,"Servidor");
@@ -162,17 +171,51 @@ test("cliente move por borda, aguarda o servidor e usa o nome canônico recebido
   assert.match(doc.getElementById("moveStatus").textContent, /Aguardando/);
   update({...map, receipt:{id:move.id, accepted:false, message:"Recusado"}});
   assert.equal(doc.getElementById("moveStatus").textContent,"Recusado");
+  assert.equal(doc.querySelector(".monitor-preview"),null);
   update({...map, revision:"r2", editable:false, screens:[map.screens[0], {...map.screens[1], row:1,column:0}]});
   assert.equal(doc.querySelectorAll(".screen")[1].style.gridRow,"2");
   assert.equal(doc.querySelector(".screen").draggable,false);
 });
 
-test("o servidor exibe autor e movimento antes de autorizar ou recusar", async t => {
+test("o servidor decide a permissão da conexão e pode revogá-la", async t => {
   const {page, doc, callbacks, calls, profile} = await desktop(() => ({servers:[]}));
   t.after(() => page.window.close());
   callbacks["desktop-update"]({payload:{type:"state",value:{...profile, mode:"server", process:"Started",
-    pendingMove:{id:"a", peer:"Atlas",source:"Atlas", anchor:"Mac",side:"left"}}}});
-  assert.match(doc.getElementById("moveQuestion").textContent,/Atlas quer mover Atlas à esquerda de Mac/);
+    managers:{existing:"Beta"}, pendingManager:{id:"a", peer:"Atlas"}}}});
+  assert.match(doc.getElementById("moveQuestion").textContent,/Atlas organize as telas até se desconectar/);
   doc.getElementById("denyMove").click();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)),{action:"decideMove",id:"a",accept:false});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)),{action:"decideManager",id:"a",accept:false});
+  doc.querySelector("#managers button").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"revokeManager", session:"existing"});
+});
+
+test("detalhes distinguem nome e hostname, mostram tempo, preservam foco e respeitam a privacidade", async t => {
+  const {page,doc,callbacks,calls,profile} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const state = {...profile,mode:"server",process:"Started",revision:"1",clients:["Atlas"],
+    machines:{Atlas:{hostname:"win.lab",os:"windows"},Studio:{os:"macos",hostname:"mac.lab"}},localUser:"local-user",
+    since:{Atlas:Date.now()-125000},screens:[{name:"Studio",local:true,row:0,column:0},{name:"Atlas",row:1,column:0}]};
+  callbacks["desktop-update"]({payload:{type:"state",value:state}});
+  const info = doc.querySelector('[aria-label="Detalhes de Atlas"]');
+  assert.equal(info.parentElement.querySelector(".os-icon").title,"Windows");
+  info.click();
+  const panel = doc.querySelector("#machinePanel");
+  assert.ok(!panel.hidden && panel.textContent.includes("win.lab"));
+  assert.match(panel.textContent,/2 min/);
+  assert.match(panel.textContent,/UsuárioNão informado/);
+  doc.dispatchEvent(new page.window.KeyboardEvent("keydown",{key:"Escape"}));
+  assert.ok(panel.hidden);
+  assert.equal(doc.activeElement,info);
+  doc.querySelector("#shareUser").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"shareUser",enabled:true});
+});
+
+test("o encaixe exclui células ocupadas, ilhas e movimentos que excedem os limites da mesa", async t => {
+  const {page} = await desktop(() => ({servers:[]}));
+  t.after(() => page.window.close());
+  const pieces = [0,1,2].map(column => ({column,row:0,name:String(column)}));
+  const slots = page.window.validSlots(pieces[1],pieces,{columns:3,rows:3});
+  assert.equal(slots.length,0); // Only the current position joins both ends.
+  const endSlots = page.window.validSlots(pieces[2],pieces,{columns:2,rows:2});
+  assert.deepEqual([...endSlots].map(s => s.side).sort(),["down","down","up","up"]);
 });

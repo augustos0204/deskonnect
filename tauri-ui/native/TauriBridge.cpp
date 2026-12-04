@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 #include "TauriBridge.h"
 #include "deskflow/ipc/LayoutChannel.h"
+#include "common/PlatformInfo.h"
+#include <QDateTime>
 #include <QUuid>
-#include <QSettings>
+#include <optional>
 
 #include "gui/MainWindow.h"
 #include "gui/widgets/LogDock.h"
@@ -136,7 +138,20 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
     app.exit(0);
   };
   QStringList connectedClients;
-  QJsonObject remoteMap, pendingMove, receipts;
+  QJsonObject remoteMap, pendingManager, receipts, managers, applying;
+  std::optional<ServerConfig> candidate;
+  QString reloadId;
+  QJsonObject identities, connectedSince;
+  qint64 startedAt = 0, localConnectedAt = 0;
+  const auto localUser = qEnvironmentVariable(deskflow::platform::isWindows() ? "USERNAME" : "USER");
+  const auto &shareKey = Settings::Gui::ShareLayoutUser;
+  bool shareUser = Settings::value(shareKey).toBool();
+  auto localIdentity = [&] {
+    return QJsonObject{{"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
+                       {"user", shareUser ? localUser : QString()}};
+  };
+  QTimer reloadRetry;
+  reloadRetry.setInterval(3000);
   QTimer approvalDeadline;
   approvalDeadline.setSingleShot(true);
   QString revision, lastPublished;
@@ -165,8 +180,12 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
       previousScreens = screens;
       previousExternal = config.useExternalConfig();
     }
-    QJsonObject map{{"revision", revision}, {"screens", screens}, {"external", config.useExternalConfig()},
-                    {"clients", QJsonArray::fromStringList(connectedClients)}, {"receipts", receipts}};
+    auto machines = identities;
+    machines.insert(localName, localIdentity());
+    const QJsonObject bounds{{"columns", config.columns()}, {"rows", config.rows()}};
+    QJsonObject map{{"machines", machines}, {"since", connectedSince}, {"startedAt", startedAt},
+                    {"bounds", bounds}, {"machineDetails", true}, {"revision", revision}, {"screens", screens}, {"external", config.useExternalConfig()},
+                    {"clients", QJsonArray::fromStringList(connectedClients)}, {"receipts", receipts}, {"managers", managers}};
     if (server && core.isStarted()) {
       const auto wire = deskonnect::layout::encode(map);
       if (wire != lastPublished && core.sendLayout("layoutPublish", wire)) lastPublished = wire;
@@ -174,7 +193,8 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
     sendEvent("state", QJsonObject{
         {"process", QString::fromLatin1(process)}, {"connection", QString::fromLatin1(connection)},
         {"mode", core.mode() == Settings::CoreMode::Server ? "server" : "client"},
-        {"name", localName}, {"remoteMap", remoteMap}, {"revision", revision}, {"pendingMove", pendingMove},
+        {"machines", machines}, {"since", connectedSince}, {"startedAt", startedAt}, {"bounds", bounds},
+        {"localConnectedAt", localConnectedAt}, {"localUser", localUser}, {"shareUser", shareUser}, {"name", localName}, {"remoteMap", remoteMap}, {"revision", revision}, {"pendingManager", pendingManager}, {"managers", managers},
         {"screens", screens}, {"externalConfig", config.useExternalConfig()},
         {"clients", core.isStarted() ? QJsonArray::fromStringList(connectedClients) : QJsonArray{}},
         {"host", Settings::value(Settings::Client::RemoteHost).toString()},
@@ -182,10 +202,74 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
         {"tls", Settings::value(Settings::Security::TlsEnabled).toBool()}
     });
   };
+  auto receipt = [&](const QJsonObject &request, const QString &message, bool accepted) {
+    receipts.insert(request.value("session").toString(), QJsonObject{
+        {"id", request.value("id")}, {"message", message}, {"accepted", accepted}});
+  };
+  auto finishApply = [&](bool applied) {
+    if (!candidate) return;
+    reloadRetry.stop();
+    auto &current = window.serverConfig();
+    QString message;
+    if (applied) {
+      current = *candidate;
+      Settings::save();
+      message = QObject::tr("Disposição aplicada.");
+    } else {
+      message = current.save(Settings::serverConfigFile())
+          ? QObject::tr("O core não aplicou a disposição. Tente novamente.")
+          : QObject::tr("Falha ao restaurar o arquivo da disposição anterior.");
+    }
+    if (!applying.contains("session")) sendEvent(applied ? "moveResult" : "error", message);
+    else if (connectedClients.contains(applying.value("peer").toString())) receipt(applying, message, applied);
+    candidate.reset();
+    applying = {};
+    reloadId.clear();
+  };
+  QObject::connect(&reloadRetry, &QTimer::timeout, &app, [&] {
+    if (candidate) core.sendLayout("layoutReload", reloadId);
+  });
+  auto applyMove = [&](const QJsonObject &move) {
+    const bool remote = move.contains("session");
+    auto &config = window.serverConfig();
+    QString error;
+    if ((core.processState() != ProcessState::Stopped && !core.isStarted()) ||
+        candidate || move.value("revision").toString() != revision || !Settings::isWritable() ||
+        config.useExternalConfig() || QApplication::activeModalWidget())
+      error = QObject::tr("A mesa mudou ou está indisponível. Tente novamente.");
+    else {
+      auto proposed = config;
+      error = proposed.moveComputer(move.value("source").toString(), move.value("anchor").toString(), move.value("side").toString());
+      if (error.isEmpty()) {
+        if (!proposed.save(Settings::serverConfigFile()))
+          error = QObject::tr("Não foi possível salvar a disposição no servidor.");
+        else {
+          applying = move;
+          candidate = proposed;
+          if (core.isStarted()) {
+            reloadId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            if (core.sendLayout("layoutReload", reloadId)) reloadRetry.start();
+            else finishApply(false);
+          } else finishApply(true);
+        }
+      }
+    }
+    if (!error.isEmpty()) {
+      if (remote) receipt(move, error, false);
+      else sendEvent("error", error);
+    }
+  };
   QObject::connect(&core, &CoreProcess::processStateChanged, &app, [&](ProcessState state) {
+    if (state == ProcessState::Started) startedAt = QDateTime::currentMSecsSinceEpoch();
     if (state == ProcessState::Stopped) {
+      startedAt = 0;
+      identities = {};
+      connectedSince = {};
+      finishApply(false);
+      managers = {};
+      receipts = {};
       connectedClients.clear();
-      pendingMove = {};
+      pendingManager = {};
       remoteMap = {};
       lastPublished.clear();
       revision.clear();
@@ -193,23 +277,30 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
     publish();
   });
   QObject::connect(&core, &CoreProcess::connectedClientsChanged, &app, [&](const QStringList &clients) {
+    for (const auto &name : connectedClients) {
+      if (!clients.contains(name)) {
+        identities.remove(name);
+        connectedSince.remove(name);
+      }
+    }
+    for (const auto &name : clients)
+      if (!connectedSince.contains(name)) connectedSince.insert(name, QDateTime::currentMSecsSinceEpoch());
     connectedClients = clients;
-    if (!clients.contains(pendingMove.value("peer").toString())) pendingMove = {};
+    if (!clients.contains(pendingManager.value("peer").toString())) pendingManager = {};
     publish();
   });
   QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, [&](auto state) {
-    if (state != deskflow::core::ConnectionState::Connected) remoteMap = {};
+    if (state != deskflow::core::ConnectionState::Connected) {
+      remoteMap = {};
+      localConnectedAt = 0;
+    } else if (!localConnectedAt) localConnectedAt = QDateTime::currentMSecsSinceEpoch();
     publish();
   });
-  QObject::connect(&core, &CoreProcess::layoutChannelReady, &app, [&] { lastPublished.clear(); publish(); });
-  auto receipt = [&](const QJsonObject &move, const QString &message, bool accepted) {
-    receipts.insert(move.value("peer").toString(), QJsonObject{
-        {"id", move.value("id")}, {"message", message}, {"accepted", accepted}});
-  };
+  QObject::connect(&core, &CoreProcess::layoutChannelReady, &app, [&] { lastPublished.clear(); core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity())); publish(); });
   QObject::connect(&approvalDeadline, &QTimer::timeout, &app, [&] {
-    if (!pendingMove.isEmpty()) {
-      receipt(pendingMove, QObject::tr("Pedido expirado. Tente novamente."), false);
-      pendingMove = {};
+    if (!pendingManager.isEmpty()) {
+      receipt(pendingManager, QObject::tr("Pedido expirado. Tente novamente."), false);
+      pendingManager = {};
       publish();
     }
   });
@@ -218,14 +309,31 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
     if (command == "remoteLayout" && core.mode() == Settings::CoreMode::Client &&
         core.connectionState() == deskflow::core::ConnectionState::Connected) {
       remoteMap = data;
-    } else if (command == "requestedLayout" && core.mode() == Settings::CoreMode::Server &&
-               connectedClients.contains(data.value("peer").toString())) {
-      if (QUuid(data.value("id").toString()).isNull()) return;
-      if (!pendingMove.isEmpty() || data.value("revision").toString() != revision || QApplication::activeModalWidget())
-        receipt(data, QObject::tr("Mesa ocupada ou alterada. Tente novamente."), false);
-      else {
-        pendingMove = data;
-        approvalDeadline.start(45000);
+      if (data.value("sentAt").isDouble())
+        remoteMap.insert("clockOffset", QDateTime::currentMSecsSinceEpoch() - data.value("sentAt").toInteger());
+    } else if (core.mode() == Settings::CoreMode::Server) {
+      const auto session = data.value("session").toString();
+      const auto peer = data.value("peer").toString();
+      if (command == "layoutDetails" && connectedClients.contains(peer)) {
+        data.remove("peer");
+        identities.insert(peer, data);
+      } else if (command == "layoutReloaded" && candidate && data.value("id") == reloadId)
+        finishApply(data.value("applied").toBool());
+      else if (command == "layoutPeerLeft") {
+        managers.remove(session);
+        receipts.remove(session);
+        if (pendingManager.value("session") == session) pendingManager = {};
+      } else if (command == "requestedLayout" && connectedClients.contains(peer) &&
+                 !QUuid(session).isNull() && !QUuid(data.value("id").toString()).isNull()) {
+        if (data.value("action") == "requestManager") {
+          if (!pendingManager.isEmpty() || window.serverConfig().useExternalConfig())
+            receipt(data, QObject::tr("Autorização indisponível. Tente novamente."), false);
+          else {
+            pendingManager = data;
+            approvalDeadline.start(45000);
+          }
+        } else if (data.value("action") == "moveScreen" && managers.value(session) == peer)
+          applyMove(data);
       }
     }
     publish();
@@ -247,49 +355,35 @@ int TauriBridge::run(QApplication &app, MainWindow &window)
   };
   auto dispatch = [&](const QJsonObject &request) {
     const auto action = request.value("action").toString();
-    if (action == "moveScreen" || action == "decideMove") {
-      auto move = request;
-      if (action == "decideMove") {
-        if (pendingMove.isEmpty() || request.value("id") != pendingMove.value("id")) return;
-        move = std::exchange(pendingMove, {});
-        if (!request.value("accept").toBool()) {
-          receipt(move, QObject::tr("O servidor recusou a mudança."), false);
-          publish();
-          return;
-        }
-      }
+    if (candidate && (action == "topology" || action == "settings" || action == "advanced" || action == "restart")) {
+      sendEvent("error", QObject::tr("Aguarde a aplicação da disposição atual."));
+      return;
+    }
+    if (action == "shareUser") {
+      shareUser = request.value("enabled").toBool();
+      Settings::setValue(shareKey, shareUser);
+      Settings::save(false);
+      core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
+    } else if (action == "requestManager" || action == "moveScreen") {
       if (core.mode() == Settings::CoreMode::Client) {
-        if (action != "moveScreen" || !remoteMap.value("editable").toBool() ||
-            remoteMap.value("revision") != move.value("revision") ||
-            !core.sendLayout("layoutMove", deskonnect::layout::encode(move)))
+        const bool allowed = action == "requestManager" ? remoteMap.value("canRequestManager").toBool() :
+            remoteMap.value("editable").toBool() && remoteMap.contains("canRequestManager") &&
+            remoteMap.value("revision") == request.value("revision");
+        if (!allowed || !core.sendLayout("layoutMove", deskonnect::layout::encode(request)))
           sendEvent("error", QObject::tr("Edição remota indisponível. Confira a conexão."));
-        return;
+      } else if (core.mode() == Settings::CoreMode::Server && action == "moveScreen") {
+        applyMove(request);
       }
-      QString error;
-      auto &config = window.serverConfig();
-      if (core.mode() != Settings::CoreMode::Server || move.value("revision").toString() != revision || !Settings::isWritable() ||
-          (action == "decideMove" && !connectedClients.contains(move.value("peer").toString())))
-        error = QObject::tr("A mesa mudou ou está indisponível. Tente novamente.");
-      else {
-        const auto original = config;
-        error = config.moveComputer(move.value("source").toString(), move.value("anchor").toString(), move.value("side").toString());
-        if (error.isEmpty()) {
-          Settings::save();
-          QSettings stored(Settings::settingsFile(), QSettings::IniFormat);
-          stored.sync();
-          if (stored.status() != QSettings::NoError || !config.save(Settings::serverConfigFile())) {
-            config = original;
-            Settings::save();
-            error = QObject::tr("Não foi possível salvar a disposição no servidor.");
-          }
-        }
-      }
-      if (action == "decideMove") receipt(move, error.isEmpty() ? QObject::tr("Disposição confirmada pelo servidor.") : error, error.isEmpty());
-      if (!error.isEmpty()) sendEvent("error", error);
-      else {
-        if (action == "moveScreen") sendEvent("moveResult", QObject::tr("Disposição salva no servidor."));
-        if (core.isStarted()) window.resetCore();
-      }
+    } else if (action == "decideManager" && core.mode() == Settings::CoreMode::Server) {
+      if (pendingManager.isEmpty() || request.value("id") != pendingManager.value("id")) return;
+      const auto asked = std::exchange(pendingManager, {});
+      approvalDeadline.stop();
+      const bool allow = request.value("accept").toBool() && connectedClients.contains(asked.value("peer").toString()) &&
+                         !window.serverConfig().useExternalConfig();
+      if (allow) managers.insert(asked.value("session").toString(), asked.value("peer"));
+      receipt(asked, allow ? QObject::tr("Permissão concedida para esta conexão.") : QObject::tr("O servidor recusou a permissão."), allow);
+    } else if (action == "revokeManager" && core.mode() == Settings::CoreMode::Server) {
+      managers.remove(request.value("session").toString());
     } else if (action == "start") {
       if (core.processState() != ProcessState::Stopped) {
         sendEvent("error", QObject::tr("Stop the current session first."));

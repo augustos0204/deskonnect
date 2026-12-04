@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "common/PlatformInfo.h"
 #include "net/ServerDiscovery.h"
 
 #include <QEventLoop>
@@ -24,21 +25,6 @@ constexpr int maxPayload = 1200;
 constexpr int maxEndpoints = 256;
 const QHostAddress groupV4(QStringLiteral("239.255.24.80"));
 const QHostAddress groupV6(QStringLiteral("ff12::60e0"));
-
-QString operatingSystem()
-{
-#if defined(Q_OS_WIN)
-  return QStringLiteral("windows");
-#elif defined(Q_OS_MACOS)
-  return QStringLiteral("macos");
-#elif defined(Q_OS_LINUX)
-  return QStringLiteral("linux");
-#elif defined(Q_OS_FREEBSD)
-  return QStringLiteral("freebsd");
-#else
-  return QStringLiteral("unknown");
-#endif
-}
 
 bool multicastCapable(const QNetworkInterface &iface)
 {
@@ -176,7 +162,7 @@ void ServerAdvertisement::start(
 )
 {
   const QJsonObject record = {{"service", "deskflow"}, {"schemaVersion", 1},      {"name", name}, {"port", port},
-                              {"protocol", protocol},  {"os", operatingSystem()}, {"tls", tls}, {"product", "deskonnect"}};
+                              {"protocol", protocol},  {"os", deskflow::platform::operatingSystem()}, {"tls", tls}, {"product", "deskonnect"}};
   const auto payload = QJsonDocument(record).toJson(QJsonDocument::Compact);
   QMetaObject::invokeMethod(
       &m_timer,

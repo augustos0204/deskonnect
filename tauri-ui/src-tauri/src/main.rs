@@ -57,6 +57,7 @@ fn program(gui: bool) -> Result<PathBuf, String> {
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 enum DesktopAction {
     Snapshot,
+    ShareUser { enabled: bool },
     Quit,
     Start { mode: Mode, host: String, port: u16 },
     Stop,
@@ -64,7 +65,9 @@ enum DesktopAction {
     Settings,
     Topology,
     MoveScreen { id: String, revision: String, source: String, anchor: String, side: String },
-    DecideMove { id: String, accept: bool },
+    RequestManager { id: String },
+    DecideManager { id: String, accept: bool },
+    RevokeManager { session: String },
     ClientOptions,
     Fingerprint,
     Advanced,

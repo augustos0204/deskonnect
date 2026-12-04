@@ -29,6 +29,7 @@ struct Mailbox {
   QMutex mutex;
   QJsonObject snapshot;
   QJsonObject outgoing;
+  QJsonObject identity;
 };
 inline Mailbox &mailbox() { static Mailbox box; return box; }
 inline QJsonObject snapshot()

@@ -12,6 +12,21 @@
 
 namespace deskflow::platform {
 
+inline QString operatingSystem()
+{
+#if defined(Q_OS_WIN)
+  return QStringLiteral("windows");
+#elif defined(Q_OS_MACOS)
+  return QStringLiteral("macos");
+#elif defined(Q_OS_LINUX)
+  return QStringLiteral("linux");
+#elif defined(Q_OS_FREEBSD)
+  return QStringLiteral("freebsd");
+#else
+  return QStringLiteral("unknown");
+#endif
+}
+
 inline bool isWayland()
 {
   return qEnvironmentVariable("XDG_SESSION_TYPE") == QStringLiteral("wayland");
