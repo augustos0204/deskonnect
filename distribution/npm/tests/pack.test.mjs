@@ -17,6 +17,8 @@ test('public npm tarball contains build sources without local build products', a
   const pkg = JSON.parse(await readFile(path.join(dir, 'package/package.json')));
   assert.equal(pkg.name, '@noctacore/deskonnect');
   assert.equal(pkg.scripts?.postinstall, undefined);
+  const dev = JSON.parse(await readFile(new URL('../../../cli/package.json', import.meta.url)));
+  assert.equal(pkg.dependencies['terminal-kit'], dev.dependencies['terminal-kit']);
   assert.equal(pkg.bin.deskonnect, 'cli/cli.mjs');
   assert.match(await readFile(path.join(dir, 'package/cli/cli.mjs'), 'utf8'), /^#!\/usr\/bin\/env node/);
   const installerFiles = await readdir(path.join(dir, 'package/cli/install'));
@@ -28,7 +30,7 @@ test('public npm tarball contains build sources without local build products', a
     assert.ok(files.includes(entry));
   assert.ok(!files.some(f => /(^|\/)(\.git|target|build|node_modules)(\/|$)/.test(f)));
 
-  const env = {...process.env, npm_config_cache: path.join(dir, 'cache')};
+  const env = {...process.env, npm_config_audit: 'false', npm_config_fund: 'false'};
   const npm = (args, cwd) => {
     const options = {cwd, env, encoding: 'utf8'};
     return process.platform === 'win32'
@@ -36,7 +38,7 @@ test('public npm tarball contains build sources without local build products', a
       : execFileSync('npm', args, options);
   };
   await writeFile(path.join(dir, 'package.json'), '{"name":"test-consumer","private":true}');
-  const output = npm(['install', '--offline', './' + tgz], dir);
+  const output = npm(['install', './' + tgz], dir);
   assert.doesNotMatch(output, /Verificando ferramentas e SDKs/);
   assert.ok(!(await readdir(dir)).some(entry => ['Deskonnect.app', 'Deskonnect'].includes(entry)));
   const destination = path.join(dir, 'destination with spaces');

@@ -1,109 +1,116 @@
 // SPDX-License-Identifier: MIT
-import { stripVTControlCharacters } from 'node:util';
+import {createRequire} from 'node:module';
+import {stripVTControlCharacters} from 'node:util';
 
+const require = createRequire(import.meta.url);
 const installStages = ['Verificando o ambiente', 'Verificando ferramentas e SDKs', 'Preparando os fontes',
-                'Compilando o aplicativo', 'Instalando o aplicativo'];
+  'Compilando o aplicativo', 'Instalando o aplicativo'];
 const installDone = ['Ambiente verificado', 'Ferramentas e SDKs disponíveis', 'Fontes preparados',
-              'Aplicativo compilado', 'Aplicativo instalado'];
-const thanks = 'Obrigado por apoiar Augustos0204 e a NoctaCore!';
-const support = 'https://github.com/augustos0204/deskonnect';
-const logo = [
-  ['╭────────────╮', ''],
-  ['│            │', ''],
-  ['│     ', '╭────────────╮'],
-  ['╰─────', '┤            │'],
-  ['',      '      │            │'],
-  ['',      '      ╰────────────╯'],
-];
+  'Aplicativo compilado', 'Aplicativo instalado'];
 const clean = text => stripVTControlCharacters(text).replace(/[\x00-\x1f\x7f]/g, ' ').trimEnd();
+const duration = ms => ms < 1000 ? '<1 s' : Math.floor(ms / 1000) + ' s';
 
-export function setupLogger(stream = process.stderr, env = process.env, task = {}) {
-  const {stages = task.service ? [...installStages, 'Instalando serviço do Windows'] : installStages,
+export function setupLogger(stream = process.stderr, env = process.env, task = {},
+                            {input = process.stdin, now = performance.now.bind(performance)} = {}) {
+  const {stages = task.service ? [...installStages, 'Registrando o serviço do Windows'] : installStages,
     done = task.service ? [...installDone, 'Serviço em execução'] : installDone, heading = 'Instalação local',
     successTitle = 'Instalação concluída', errorTitle = 'Erro de instalação'} = task;
-  const total = stages.length;
-  const summary = message => task.heading ? message.split('\n') : ['Aplicativo: ' + message, thanks, support];
-  const interactive = Boolean(stream.isTTY && env.TERM !== 'dumb' && !env.CI &&
-                              stream.columns >= 40 && stream.rows >= 22);
-  const color = interactive && !('NO_COLOR' in env);
-  const paint = (code, text) => color ? `\x1b[${code}m${text}\x1b[0m` : text;
-  const writeLine = text => stream.write(text + '\n');
-  let stage = -1, started = 0, timer, active = false, previousFrame;
-  const logs = [];
-  const transfers = new Map();
   const platform = {darwin: 'macOS', win32: 'Windows', linux: 'Linux'}[process.platform] || process.platform;
-  const arch = process.platform === 'darwin' && process.arch === 'arm64' ? 'Apple Silicon' : process.arch;
+  const host = platform + ' · ' + process.arch;
+  const interactive = Boolean(input.isTTY && stream.isTTY && env.TERM !== 'dumb' && !env.CI &&
+                              stream.columns >= 40 && stream.rows >= 22);
+  const tint = (code, text) => 'NO_COLOR' in env ? text : '\x1b[' + code + 'm' + text + '\x1b[0m';
+  const print = text => stream.write(text + '\n');
+  let term, timer, started, stage = -1, selected = null, logsOpen = false, offset = 0, lastFrame;
+  const times = [];
+  const logs = stages.map(() => []);
+  const transfers = new Map();
+  // Hit targets are regenerated with the frame, including after a resize.
+  let targets = [];
+  const total = stages.length;
 
-  function frame(state = 'running', message = '') {
-    const width = Math.max(8, Math.min(stream.columns - 5, 72));
-    const clip = text => text.length > width ? text.slice(0, width - 1) + '…' : text;
-    const row = (text = '', tone = '') => {
-      const visible = clip(text);
-      return '│ ' + (tone ? paint(tone, visible) : visible) + ' '.repeat(width - visible.length) + ' │';
-    };
-    const rule = title => '├─ ' + title + ' ' + '─'.repeat(Math.max(0, width - title.length - 1)) + '┤';
-    const lines = ['┌' + '─'.repeat(width + 2) + '┐'];
-    const labels = ['', '', 'Deskonnect', heading, platform + ' · ' + arch, ''];
-    for (const [i, [back, front]] of logo.entries()) {
-      const glyph = back + front;
-      const text = glyph.padEnd(23) + labels[i];
-      if (text.length > width) lines.push(row(text));
-      else lines.push('│ ' + paint('36', back) + paint('96', front) + ' '.repeat(23 - glyph.length) +
-        (i === 2 ? paint('1', labels[i]) : labels[i]) + ' '.repeat(width - text.length) + ' │');
+  function frame() {
+    const time = now();
+    const width = Math.max(12, Math.min(stream.columns - 1, 125));
+    const wide = width >= 94;
+    const leftWidth = wide ? 39 : width;
+    const rightWidth = wide ? width - leftWidth - 4 : width;
+    const clip = (value, length) => value.length <= length ? value : value.slice(0, Math.max(0, length - 1)) + '…';
+    const title = 'Etapas  ·  ' + Math.floor((time - started) / 1000) + ' s no total';
+    const lines = [tint('38;5;147', ' ╭──╮'),
+      tint('38;5;147', ' ╰─╭──╮') + '  ' + tint('1', 'Deskonnect') + '   ' + heading,
+      tint('38;5;122', '   ╰──╯') + '  ' + host, '─'.repeat(width)];
+    const index = selected ?? stage;
+    const elapsed = i => times[i] === undefined ? '—' : duration((times[i + 1] ?? time) - times[i]);
+    const spinner = ['⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧'][Math.floor((time - started) / 150) % 8];
+    const left = [title, ...stages.map((name, i) => {
+      const prefix = (selected === i ? '›' : ' ') + (i < stage ? '✓ ' : i === stage ? spinner + ' ' : '· ');
+      return clip(prefix + (i < stage ? done[i] : name), leftWidth - elapsed(i).length - 2)
+        .padEnd(leftWidth - elapsed(i).length - 1) + elapsed(i);
+    }), Math.max(0, stage) + ' de ' + total + ' concluídas'];
+    const detailTitle = logsOpen ? 'Logs · ' + (stages[index] ?? heading) :
+      transfers.size && index === stage ? 'Downloads' : index === 3 && !task.stages ? 'Saída da compilação' : 'Atividade';
+    const right = [clip(detailTitle, rightWidth)];
+    if (!logsOpen && index === stage) for (const [name, {received, size}] of transfers) {
+      const fraction = Math.min(1, received / size), blocks = Math.floor(fraction * 10);
+      const bar = size > 0 ? '█'.repeat(blocks) + '░'.repeat(10 - blocks) + ' ' + Math.floor(fraction * 100) + '%' : 'Baixando';
+      right.push(clip(bar + '  ' + (received / 1048576).toFixed(1) + ' MiB  ' + name, rightWidth));
     }
-    lines.push(rule('Progresso'));
-    const completed = state === 'success' ? stages.length : Math.max(stage, 0);
-    const seconds = Math.floor((Date.now() - started) / 1000);
-    const elapsed = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-    for (const [i, name] of stages.entries()) {
-      if (i < completed) lines.push(row('✓ ' + done[i], '32'));
-      else if (i === stage) lines.push(row((state === 'error' ? '✗ ' : '› ') + name + '  ' + elapsed, state === 'error' ? '31' : '96'));
-      else lines.push(row('· ' + name, '2'));
-    }
-    lines.push(row('█'.repeat(completed * 3) + '░'.repeat((total - completed) * 3) + '   ' + completed + ' de ' + total + ' concluídas'));
-    const title = state === 'error' ? errorTitle : state === 'success' ? successTitle :
-      transfers.size ? 'Downloads' : stage === 3 ? 'Saída da compilação' : 'Atividade';
-    lines.push(rule(title));
-    if (state === 'running') {
-      const count = Math.max(1, Math.min(5, stream.rows - lines.length - 4));
-      for (const [name, {received, size}] of transfers) {
-        const fraction = size > 0 ? Math.min(1, received / size) : 0;
-        const filled = Math.floor(fraction * 10);
-        const bar = size > 0 ? '█'.repeat(filled) + '░'.repeat(10 - filled) + ' ' + Math.floor(fraction * 100) + '%' : 'Baixando';
-        lines.push(row(bar + '  ' + (received / 1048576).toFixed(1) + ' MiB  ' + name));
-      }
-      const logCount = Math.max(0, count - transfers.size);
-      for (let i = 0; i < logCount; i++) lines.push(row(logs.slice(-logCount)[i] || ''));
-    } else {
-      const details = state === 'success' ? summary(message) :
-        [...message.split(/\r?\n/), ...(stage === 1 && !task.heading ? [] : logs.slice(-3))];
-      for (const detail of details) {
-        let text = clean(detail);
-        while (text.length > width) {
-          const space = text.lastIndexOf(' ', width);
-          const split = space > 0 ? space : width;
-          lines.push(row(text.slice(0, split)));
-          text = text.slice(split).trimStart();
-        }
-        lines.push(row(text));
-      }
-    }
-    const footer = state === 'running' && width < 45 ? 'Ctrl+C  Cancelar' :
-      'Augustos0204 · NoctaCore' + (state === 'running' ? '   Ctrl+C  Cancelar' : '');
-    lines.push('├' + '─'.repeat(width + 2) + '┤', row(footer),
-      '└' + '─'.repeat(width + 2) + '┘');
-    return lines.join('\n');
+    const history = logs[index] ?? [];
+    const capacity = Math.max(1, stream.rows - lines.length - (wide ? 0 : left.length + 1) - right.length - 4);
+    const count = logsOpen ? capacity : Math.min(5, capacity);
+    offset = Math.min(offset, Math.max(0, history.length - count));
+    right.push(...history.slice(Math.max(0, history.length - offset - count), history.length - offset).map(s => clip(s, rightWidth)));
+    if (right.length === 1) right.push(index > stage ? 'Etapa pendente' : 'Aguardando atividade…');
+    targets = stages.map((_, i) => ({y: lines.length + 2 + i, x: 1, end: leftWidth, stage: i}));
+    const styleLeft = (s, i) => tint(i === 0 || i === stage + 1 ? '38;5;147' : i > 0 && i <= stage ? '38;5;122' : '0', s);
+    if (wide) {
+      for (let i = 0; i < Math.max(left.length, right.length); i++)
+        lines.push(styleLeft((left[i] || '').padEnd(leftWidth), i) + '  │ ' + (right[i] || ''));
+    } else lines.push(...left.map(styleLeft), '', ...right);
+    const button = logsOpen ? '[Esc] Voltar' : '[L] Ver logs';
+    targets.push({y: lines.length + 1, x: 1, end: button.length});
+    lines.push(tint('38;5;147', button), '─'.repeat(width),
+      clip('Tab / ↑↓ Navegar   Enter Selecionar   Ctrl+C Cancelar', width));
+    return lines.slice(0, Math.max(1, stream.rows)).join('\n');
   }
 
   function render() {
-    const text = frame();
-    if (text !== previousFrame) stream.write('\x1b[H' + text + '\x1b[J');
-    previousFrame = text;
+    const next = frame();
+    // Erase the remainder of each row when a shorter label replaces it.
+    if (next !== lastFrame) stream.write('\x1b[H' + next.replaceAll('\n', '\x1b[K\n') + '\x1b[J');
+    lastFrame = next;
+  }
+  function key(name) {
+    if (name === 'CTRL_C') return interrupt();
+    if (name === 'ESCAPE') { logsOpen = false; selected = null; offset = 0; }
+    else if (name === 'l' || name === 'L' || name === 'ENTER') { logsOpen = !logsOpen; offset = 0; }
+    else if (logsOpen && (name === 'UP' || name === 'DOWN')) offset = Math.max(0, offset + (name === 'UP' ? 1 : -1));
+    else if (['UP','DOWN','TAB','SHIFT_TAB'].includes(name)) {
+      selected = ((selected ?? Math.max(0, stage)) + (['UP','SHIFT_TAB'].includes(name) ? -1 : 1) + total) % total;
+      offset = 0;
+    } else return;
+    render();
+  }
+  function mouse(name, {x, y}) {
+    if (name.startsWith('MOUSE_WHEEL_')) {
+      logsOpen = true;
+      key(name === 'MOUSE_WHEEL_UP' ? 'UP' : 'DOWN');
+    } else if (name === 'MOUSE_LEFT_BUTTON_PRESSED') {
+      const hit = targets.find(t => t.y === y && x >= t.x && x <= t.end);
+      if (!hit) return;
+      if (hit.stage === undefined) return key(logsOpen ? 'ESCAPE' : 'l');
+      selected = hit.stage; offset = 0;
+      render();
+    }
   }
   function restore() {
-    if (!active) return;
-    active = false;
+    if (!term) return;
     clearInterval(timer);
+    term.removeListener('key', key);
+    term.removeListener('mouse', mouse);
+    term.grabInput(false);
+    term = undefined;
     stream.write('\x1b[?25h\x1b[?1049l');
     process.off('exit', restore);
     process.off('SIGINT', interrupt);
@@ -112,53 +119,61 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
   function interrupt() { restore(); process.exit(130); }
   function terminate() { restore(); process.exit(143); }
 
+  function finish(error, message) {
+    const end = now();
+    restore();
+    if (interactive) {
+      print('Etapas · ' + Math.floor((end - started) / 1000) + ' s no total');
+      stages.forEach((name, i) => {
+        if (times[i] === undefined) return print('· ' + name + '  —');
+        const failed = error && i === stage;
+        print((failed ? '✗ ' + name : '✓ ' + done[i]) + '  ' + duration((times[i + 1] ?? end) - times[i]));
+      });
+      print((error ? Math.max(0, stage) : total) + ' de ' + total + ' concluídas');
+    }
+    if (!interactive && started !== undefined) print('Tempo total: ' + Math.floor((end - started) / 1000) + ' s');
+    if (error && interactive && logs[stage]?.length) print(logs[stage].slice(-3).join('\n'));
+    message = message.split('\n').map(clean).join('\n');
+    if (error) print('ERRO  Deskonnect / ' + (stages[stage] ?? 'Inicialização') + '\n' + errorTitle + '\n' + message);
+    else print('[' + '#'.repeat(total) + ']  ' + successTitle + '\n' + message);
+  }
   return {
     interactive,
     banner() {
-      started = Date.now();
-      if (!interactive) { writeLine('Deskonnect · ' + heading + ' · ' + platform + ' ' + arch); return; }
-      active = true;
-      stream.write('\x1b[?1049h\x1b[?25l');
+      started = now();
+      if (!interactive) return print('Deskonnect · ' + heading + ' · ' + host);
+      term = require('terminal-kit').createTerminal({stdin: input, stdout: stream, stderr: stream, generic: 'xterm'});
       process.once('exit', restore);
       process.once('SIGINT', interrupt);
       process.once('SIGTERM', terminate);
+      stream.write('\x1b[?1049h\x1b[?25l');
+      term.on('key', key);
+      term.on('mouse', mouse);
+      term.grabInput({mouse: 'button'});
       timer = setInterval(render, 150);
       timer.unref();
       render();
     },
     next() {
-      stage++;
-      started = Date.now();
-      logs.length = 0;
+      times[++stage] = now();
+      transfers.clear();
       if (interactive) render();
-      else writeLine('[' + '#'.repeat(stage) + '-'.repeat(total - stage) + ']  ' + (stage + 1) + '/' + total + '  ' + stages[stage]);
+      else print('[' + '#'.repeat(stage) + '-'.repeat(total - stage) + ']  ' + (stage + 1) + '/' + total + '  ' + stages[stage]);
     },
-    progress(name, received, size) {
-      if (interactive) transfers.set(name, {received, size});
-    },
-    clearProgress() {
-      if (interactive && transfers.size) {
-        render();
-        transfers.clear();
-      }
-    },
+    progress(name, received, size) { if (interactive) transfers.set(name, {received, size}); },
+    clearProgress() { if (interactive && transfers.size) { render(); transfers.clear(); } },
     output(text) {
-      if (!interactive) { writeLine(text); return; }
+      if (!interactive) return print(text);
       const line = clean(text);
-      if (line) {
-        logs.push(line);
-        if (logs.length > 5) logs.shift();
-      }
+      if (!line || !logs[stage]) return;
+      if (logsOpen && offset && (selected ?? stage) === stage) offset++;
+      logs[stage].push(line);
+      if (logs[stage].length > 300) logs[stage].shift();
     },
     success(target) {
-      restore();
-      if (interactive) writeLine(frame('success', target));
-      else writeLine('[' + '#'.repeat(total) + ']  ' + successTitle + '\n' + summary(target).join('\n'));
+      finish(false, (task.heading ? target : 'Aplicativo: ' + target) +
+        (task.stages ? '' : '\nObrigado por apoiar Augustos0204 e a NoctaCore!\nhttps://github.com/augustos0204/deskonnect'));
     },
-    fail(error) {
-      restore();
-      if (interactive) writeLine(frame('error', error.message));
-      else writeLine('ERRO  Deskonnect / ' + (stages[stage] ?? 'Inicialização') + '\n' + error.message);
-    },
+    fail(error) { finish(true, error.message); },
   };
 }

@@ -7,7 +7,17 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { atLeast, deliver, removeInstallation, download, downloadArchives, installTools, manifestFor, preparedSdkEnvironment, prepareWindowsSdks, prepareWindowsBuildTools, uninstallWindowsBuildTools, rustTools, systemRequirements, windowsBuildEnvironment } from '../install/install.mjs';
-import { setupLogger } from '../install/setup-ui.mjs';
+import { PassThrough } from 'node:stream';
+import { setupLogger as createLogger } from '../install/setup-ui.mjs';
+
+// Terminal Kit decodes real input bytes against TTY-like streams.
+function setupLogger(stream, env, task, options = {}) {
+  const input = new PassThrough();
+  input.isTTY = true;
+  input.setRawMode = value => { input.isRaw = value; };
+  const output = Object.assign(new PassThrough(), stream);
+  return createLogger(output, env, task, {input, ...options});
+}
 
 async function sandbox(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'deskonnect test-'));
@@ -437,4 +447,80 @@ test('discovers existing Qt and vcpkg outside PATH and skips invalid Qt kits bef
   const saved = await preparedSdkEnvironment(env, 'x64', true);
   assert.ok(saved.CMAKE_PREFIX_PATH.split(';').includes(qt));
   assert.equal(saved.OPENSSL_ROOT_DIR, ssl);
+});
+
+test('Terminal Kit decodes keyboard, clicks and wheel while timers track wall time', async () => {
+  let time = 100, text = '';
+  const input = new PassThrough();
+  input.isTTY = true;
+  input.setRawMode = value => { input.isRaw = value; };
+  const log = setupLogger({isTTY: true, columns: 104, rows: 24, write(s) { text += s; }}, {NO_COLOR: ''}, {},
+    {input, now: () => time});
+  const frame = () => text.split('\x1b[H').at(-1);
+  log.banner();
+  try {
+    log.next();
+    for (let i = 0; i < 40; i++) log.output('evento-' + i);
+    time += 2200;
+    log.next();
+    log.output('consulta de SDK');
+    time += 5100;
+    input.write('\x1b[Z'); // Shift+Tab: select the previous stage
+    assert.match(frame(), /evento-39/);
+    assert.match(frame(), /7 s no total/);
+    assert.match(frame(), /Ambiente verificado +2 s/);
+    assert.match(frame(), /Verificando ferramentas e SDKs +5 s/);
+    input.write('l');
+    assert.match(frame(), /Logs · Verificando o ambiente/);
+    input.write('\x1b[<64;60;10M'); // SGR wheel up in the history
+    assert.doesNotMatch(frame(), /evento-39/);
+    input.write('\x1b[<0;4;7M'); // second stage in the left pane
+    assert.match(frame(), /consulta de SDK/);
+    const before = frame();
+    time += 150;
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.notEqual(frame(), before, 'spinner advances between second ticks');
+  } finally {
+    log.fail(new Error('SDK ausente'));
+  }
+  const final = text.split('\x1b[?1049l').at(-1);
+  assert.match(final, /✗ Verificando ferramentas e SDKs +5 s/);
+  assert.match(final, /Preparando os fontes +—/);
+  assert.equal(input.isRaw, false);
+  assert.equal(input.listenerCount('data'), 0);
+});
+
+test('redirected input and CI leave input alone and print readable errors', () => {
+  for (const [isTTY, env] of [[false, {}], [true, {CI: '1'}]]) {
+    let text = '';
+    const input = new PassThrough();
+    input.isTTY = isTTY;
+    const log = setupLogger({isTTY: true, columns: 100, rows: 28, write(s) { text += s; }}, env, {}, {input});
+    log.banner();
+    log.next();
+    log.fail(new Error('SDK ausente'));
+    assert.equal(log.interactive, false);
+    assert.doesNotMatch(text, /\x1b/);
+    assert.match(text, /SDK ausente/);
+    assert.equal(input.listenerCount('data'), 0);
+  }
+});
+
+test('Ctrl+C from raw keyboard input restores the panel and exits with status 130', () => {
+  const script = `
+    import {PassThrough} from 'node:stream';
+    import {setupLogger} from ${JSON.stringify(new URL('../install/setup-ui.mjs', import.meta.url).href)};
+    const input = Object.assign(new PassThrough(), {isTTY: true, setRawMode(value) { this.isRaw = value; }});
+    const stream = Object.assign(new PassThrough(), {isTTY: true, columns: 100, rows: 28});
+    stream.pipe(process.stdout);
+    const log = setupLogger(stream, {NO_COLOR: ''}, {}, {input});
+    log.banner();
+    log.next();
+    process.on('exit', () => process.stderr.write('raw=' + input.isRaw));
+    input.write(Buffer.from([3]));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8', timeout: 3000});
+  assert.equal(result.status, 130, result.stderr);
+  assert.match(result.stdout, /\x1b\[\?25h\x1b\[\?1049l/);
+  assert.match(result.stderr, /raw=false/);
 });

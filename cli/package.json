@@ -1,0 +1,7 @@
+{
+  "name": "deskonnect-cli-dev",
+  "private": true,
+  "dependencies": {
+    "terminal-kit": "3.1.4"
+  }
+}

@@ -19,7 +19,23 @@ async function command(cmd, args, env, cwd, log) {
 }
 
 function streamProcess(cmd, args, options, log) {
-  const child = spawn(cmd, args, {windowsHide: true, ...options, stdio: ['inherit', 'pipe', 'pipe']});
+  // Raw TTY input belongs to the panel. Forward cancellation to this operation's
+  // process tree, including compiler workers that do not read the terminal.
+  const group = log.interactive && process.platform !== 'win32';
+  const child = spawn(cmd, args, {windowsHide: true, ...options, detached: group,
+    stdio: [log.interactive ? 'ignore' : 'inherit', 'pipe', 'pipe']});
+  const stop = () => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    if (group) {
+      try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    } else {
+      spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
+    }
+  };
+  if (log.interactive) {
+    process.once('exit', stop);
+    child.once('close', () => process.off('exit', stop));
+  }
   for (const input of [child.stdout, child.stderr])
     createInterface({input, crlfDelay: Infinity}).on('line', line => log.output(line));
   return new Promise(resolve => {
@@ -706,7 +722,7 @@ export async function installDeskonnect(log, {service = process.platform === 'wi
     const target = await deliver(prefix, destination, bundle ? 'Deskonnect.app' : 'Deskonnect');
     if (!service) return target;
     log.next();
-    log.output('Aplicativo instalado em ' + target + '. Preparando o registro do serviço.');
+    log.output('Aplicativo instalado em ' + target + '. Aguardando autorização do Windows para registrar o serviço.');
     try {
       const status = await installWindowsService(stage, work, env, log);
       return 'Aplicativo: ' + target + '\n' + status;
