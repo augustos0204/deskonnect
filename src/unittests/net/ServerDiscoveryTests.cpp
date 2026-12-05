@@ -150,7 +150,7 @@ private Q_SLOTS:
   void preservesOnlyRecognizedProduct()
   {
     auto packet = announcement();
-    for (const auto &product : {QString("deskflow"), QString("deskonnect")}) {
+    for (const auto &product : {QString("deskflow"), QString("synergy"), QString("deskonnect")}) {
       packet.insert("product", product);
       QCOMPARE(parse(packet).value("product").toString(), product);
     }

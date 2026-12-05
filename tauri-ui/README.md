@@ -101,3 +101,5 @@ Em **ⓘ → Posição da tela**, escolha uma borda livre e acione **Mover tela*
 Cada monitor mostra o nome configurado e um ícone do sistema informado pela máquina. Abra **ⓘ** para consultar hostname, usuário compartilhado e duração da sessão quando disponíveis. Em **Configuração**, cada pessoa pode habilitar ou desabilitar **Compartilhar meu nome de usuário no mapa**. Essa opção começa desativada. Pares que não informam o sistema recebem um ícone genérico.
 
 Ao arrastar, a silhueta translúcida marca o encaixe válido mais próximo do ponteiro, inclusive no espaço vazio da mesa. Ao soltar, ela permanece até a confirmação ou recusa. As animações respeitam a preferência de movimento reduzido do sistema.
+
+Na lista de servidores, na sessão e nos monitores, **DF** identifica Deskflow, **S** identifica Synergy e **DK** identifica Deskonnect. O ícone usa a marca declarada no anúncio ou no canal de layout, ou os campos reconhecidos de um certificado TLS já aceito. Esses dados servem apenas para exibição. Uma conexão sem identificação suficiente mostra **?**, inclusive quando usa o protocolo Synergy.

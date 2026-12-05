@@ -168,6 +168,7 @@ void Client::refuseConnection(deskflow::core::ConnectionRefusal reason, const ch
 
 void Client::handshakeComplete()
 {
+  ipcSendToClient("serverProduct", SecureSocket::peerProductHint(m_stream));
   m_ready = true;
   m_computer->enable();
   if (m_relativeMouseMoves && !m_hasRelativeRestorePosition) {

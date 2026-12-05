@@ -312,6 +312,17 @@ const glyphs = {
   freebsd:'<path d="M4 3l6 3a8 8 0 015 0l6-4-1 8a8 8 0 11-15 1z"/>',
   unknown:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/>'
 };
+const products = {deskflow:"Deskflow", synergy:"Synergy", deskonnect:"Deskonnect"};
+function productIcon(value) {
+  const key = Object.hasOwn(products, value) ? value : "unknown";
+  const icon = document.createElement("span");
+  icon.className = "product-icon";
+  icon.dataset.product = key;
+  icon.title = products[key] || "Aplicativo não identificado";
+  icon.setAttribute("role", "img");
+  icon.setAttribute("aria-label", icon.title);
+  return icon;
+}
 function osIcon(os) {
   const icon = document.createElement("span");
   icon.className = "os-icon";
@@ -339,7 +350,7 @@ function renderDetails() {
   const isHost = piece.primary || (piece.local && !deskModel.remote && lastProfile.mode === "server");
   const serverTime = isHost ? deskModel.startedAt : deskModel.since[piece.name];
   const since = serverTime ? serverTime + (deskModel.remote?.clockOffset || 0) : piece.local && lastProfile.localConnectedAt;
-  const facts = [["Sistema operacional", Object.hasOwn(systems,info.os) ? systems[info.os] : systems.unknown],
+  const facts = [["Aplicativo", Object.hasOwn(products, info.product) ? products[info.product] : "Não identificado"], ["Sistema operacional", Object.hasOwn(systems,info.os) ? systems[info.os] : systems.unknown],
     ["Hostname", info.hostname || "Não informado"], ["Usuário", info.user || "Não informado"]];
   if (since > 0) {
     const minutes = Math.max(0,Math.floor((Date.now()-since)/60000));
@@ -418,7 +429,7 @@ function drawDesk(s) {
   const revision = remote?.revision || s.revision;
   const info = piece => {
     const local = s.machines?.[s.name] || {};
-    if (piece.local) return {...local, user:s.localUser};
+    if (piece.local) return {...local, product:"deskonnect", user:s.localUser};
     return (remote || s).machines?.[piece.name] || {};
   };
   const signature = JSON.stringify([pieces,revision,!!editable,!!remote]);
@@ -443,6 +454,8 @@ function drawDesk(s) {
     if (sameCards) {
       const node = nodes.get(piece.name);
       node.querySelector("small").textContent = label;
+      const badge = node.querySelector(".product-icon");
+      if (badge.dataset.product !== (info(piece).product || "unknown")) badge.replaceWith(productIcon(info(piece).product));
       const icon = node.querySelector(".os-icon");
       if (icon.dataset.os !== (info(piece).os || "unknown")) icon.replaceWith(osIcon(info(piece).os));
       continue;
@@ -467,7 +480,7 @@ function drawDesk(s) {
       detailName = piece.name; renderDetails(); $("machineName").focus();
     });
     if (editable && pieces.length > 1) enableMove(screen, piece);
-    screen.append(osIcon(info(piece).os), details, name, state);
+    screen.append(osIcon(info(piece).os), productIcon(info(piece).product), details, name, state);
     map.append(screen); nodes.set(piece.name,screen);
   }
   if (oldRects.size && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -652,10 +665,14 @@ function applyState(s) {
   lastProfile = s;
   if (active && $("connectionDialog").open) $("connectionDialog").close();
   if (!active && $("connections").open) $("connections").close();
+  const remotePrimary = s.remoteMap?.screens?.find(piece => piece?.local);
+  const remoteProduct = s.remoteMap?.machines?.[remotePrimary?.name]?.product || s.serverProduct;
   const peers = s.mode === "server" ? (s.clients || []) : s.host ? [s.host] : [];
   $("peers").replaceChildren(...(peers.length ? peers : ["Nenhum computador conectado."]).map(name => {
     const row = document.createElement("li");
     row.textContent = name;
+    if (peers.length && (s.mode === "server" || s.connection === "Connected"))
+      row.prepend(productIcon(s.mode === "server" ? s.machines?.[name]?.product : remoteProduct));
     return row;
   }));
   $("openConnections").textContent = s.mode === "server" ? "Conexões (" + peers.length + ")" : "Sessão";
@@ -668,6 +685,7 @@ function applyState(s) {
   $("status").dataset.live = String(s.process === "Started" && ["Listening","Connected"].includes(s.connection));
   if (s.mode === "server" && s.connection === "Listening" && peers.length)
     $("status").textContent = peers.length === 1 ? "Compartilhando com " + peers[0] : "Compartilhando com " + peers.length + " computadores";
+  if (s.mode === "client" && s.connection === "Connected") $("status").prepend(productIcon(remoteProduct));
   $("status").dataset.connection = s.process === "Started" ? (s.connection === "Listening" && peers.length ? "Connected" : s.connection) : s.process;
   controls();
 }
@@ -716,8 +734,9 @@ function showServers(servers) {
     const details = document.createElement("small");
     name.textContent = server.name || server.host;
     address.textContent = server.host.includes(":") ? `[${server.host}]:${server.port}` : `${server.host}:${server.port}`;
-    const product = server.product === "deskonnect" ? "Deskonnect" : server.product === "deskflow" ? "Deskflow" : "Servidor compatível";
+    const product = Object.hasOwn(products, server.product) ? products[server.product] : "Servidor compatível";
     details.textContent = [product, systems[server.os] ?? systems.unknown, server.protocol, server.tls ? "TLS" : "TCP sem TLS"].join(" · ");
+    name.prepend(productIcon(server.product));
     description.append(name, address, details);
     const select = document.createElement("button");
     select.type = "button";

@@ -98,7 +98,7 @@ QJsonObject parseAnnouncement(const QByteArray &payload, const QHostAddress &sen
   QJsonObject result = {{"name", name},         {"port", port}, {"host", sender.toString()},
           {"protocol", protocol}, {"os", os},     {"tls", object.value("tls")}};
   const auto product = object.value("product").toString();
-  if (product == "deskflow" || product == "deskonnect")
+  if (product == "deskflow" || product == "synergy" || product == "deskonnect")
     result.insert("product", product);
   return result;
 }

@@ -9,6 +9,7 @@
 #include "net/FingerprintDatabase.h"
 #include "net/NetworkAddress.h"
 #include "net/SocketException.h"
+#include "net/SecureUtils.h"
 
 #include <openssl/err.h>
 #include <openssl/ssl.h>
@@ -108,7 +109,7 @@ bool readTlsHello(QTcpSocket *socket, SSL_CTX *context, ProbePolicy &policy, con
       }
       hello.append(bytes, received);
     }
-    onHello(hello);
+    onHello(hello, SSL_get0_peer_certificate(ssl.get()));
   };
   // readyRead owns the partial greeting; connected only produces the ClientHello.
   QObject::connect(socket, &QTcpSocket::connected, socket, pump);
@@ -180,14 +181,19 @@ void probe(QJsonObject &result, const QList<Endpoint> &candidates, bool local)
         if (state == QAbstractSocket::UnconnectedState && --pending == 0)
           loop.quit();
       });
-      auto onHello = [&, socket, host, port](const QByteArray &hello) {
+      auto onHello = [&, socket, host, port](const QByteArray &hello, X509 *certificate) {
         const auto protocol = protocolFromHello(hello);
         const auto address = socket->peerAddress().toString();
         if (!protocol.isEmpty() && !reported.contains({address, port})) {
           reported.insert({address, port});
-          servers.append(QJsonObject{
+          QJsonObject row{
               {"host", address}, {"port", port}, {"name", host}, {"protocol", protocol}, {"os", "unknown"}, {"tls", tls}
-          });
+          };
+          if (certificate && trusted(certificate, database)) {
+            const auto product = certificateProductHint(certificate);
+            if (!product.isEmpty()) row.insert("product", product);
+          }
+          servers.append(row);
         }
         socket->abort();
       };
@@ -197,7 +203,7 @@ void probe(QJsonObject &result, const QList<Endpoint> &candidates, bool local)
       } else {
         QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, onHello] {
           if (socket->bytesAvailable() >= helloSize)
-            onHello(socket->read(helloSize));
+            onHello(socket->read(helloSize), nullptr);
         });
       }
       ++pending;

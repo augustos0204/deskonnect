@@ -23,6 +23,8 @@ QString formatSSLFingerprint(const QByteArray &fingerprint, bool enableSeparator
 
 QString formatSSLFingerprintColumns(const QByteArray &fingerprint);
 
+QString certificateProductHint(const X509 *certificate);
+
 Fingerprint sslCertFingerprint(const X509 *cert, QCryptographicHash::Algorithm type);
 
 void generatePemSelfSignedCert(const QString &path, int keyLength = 2048);

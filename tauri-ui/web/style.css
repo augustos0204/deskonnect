@@ -138,3 +138,10 @@ form output { display:block; margin-block:6px; }
   dialog {padding:14px;}
 }
 @media(prefers-reduced-transparency:reduce){.chrome,dialog,.desk-tools,#machinePanel {backdrop-filter:none;-webkit-backdrop-filter:none;background-color:#252e45;}}
+
+.product-icon { display:inline-grid; place-items:center; min-width:1.65em; height:1.65em; margin-inline-end:.4em; border-radius:4px; background:#364255; color:white; font:bold 10px/1 system-ui,sans-serif; vertical-align:middle; }
+.product-icon::before { content:"?"; }
+.product-icon[data-product=deskflow]::before { content:"DF"; }
+.product-icon[data-product=deskonnect]::before { content:"DK"; }
+.product-icon[data-product=synergy]::before { content:"S"; }
+.screen > .product-icon { position:absolute; top:6px; left:32px; }

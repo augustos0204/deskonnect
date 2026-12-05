@@ -20,6 +20,7 @@
 #include "deskflow/StreamChunker.h"
 #include "deskflow/ipc/CoreIpc.h"
 #include "net/TCPSocket.h"
+#include "net/SecureSocket.h"
 #include "server/ClientListener.h"
 #include "server/ClientProxy.h"
 #include "server/ClientProxy1_0.h"
@@ -279,6 +280,9 @@ void Server::adoptClient(BaseClientProxy *client)
   LOG_DEBUG("client \"%s\" has connected", getName(client).c_str());
   ipcSendConnectionState(deskflow::core::ConnectionState::Connected);
   sendConnectedClientsIpc();
+  const auto product = SecureSocket::peerProductHint(client->getStream());
+  if (!product.isEmpty())
+    ipcSendToClient("clientProduct", deskonnect::layout::encode({{"peer", QString::fromStdString(getName(client))}, {"product", product}}));
 
   // send configuration options to client
   sendOptions(client);

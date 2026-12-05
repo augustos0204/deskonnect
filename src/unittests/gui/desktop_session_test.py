@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert upstream_socket.is_socket(), "Deskonnect removed the upstream GUI socket"
         assert upstream.read_text() == upstream_settings, "Deskonnect wrote to the upstream profile"
     if result.returncode:
-        raise RuntimeError(result.stderr)
+        raise RuntimeError(f"Desktop session exited with code {result.returncode}: {result.stderr}")
     events = [json.loads(line) for line in result.stdout.splitlines()]
     states = [item["value"] for item in events if item["type"] == "state"]
     assert any(s["process"] == "Stopped" and s["name"] == "bridge-test" and s["port"] == 25302
@@ -71,6 +71,7 @@ with tempfile.TemporaryDirectory() as directory:
 
             state = read_event("state")
             machine = state["machines"][state["name"]]
+            assert machine["product"] == "deskonnect", machine
             assert machine["hostname"] and machine["os"] in ("windows", "macos", "linux", "freebsd", "unknown")
             assert not state["shareUser"] and not machine["user"]
             send({"action": "shareUser", "enabled": True})

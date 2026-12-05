@@ -39,6 +39,26 @@ const EVP_MD *digestForType(QCryptographicHash::Algorithm type)
 
 } // namespace
 
+QString certificateProductHint(const X509 *certificate)
+{
+  if (!certificate)
+    return {};
+  const auto *subject = X509_get_subject_name(certificate);
+  auto field = [subject](int nid) -> QByteArray {
+    const int index = X509_NAME_get_index_by_NID(subject, nid, -1);
+    if (index < 0 || X509_NAME_get_index_by_NID(subject, nid, index) >= 0)
+      return {};
+    const auto *value = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(subject, index));
+    return QByteArray(reinterpret_cast<const char *>(ASN1_STRING_get0_data(value)), ASN1_STRING_length(value)).toLower();
+  };
+  const auto cn = field(NID_commonName);
+  if (cn == "symless.com" && field(NID_organizationName) == "symless")
+    return QStringLiteral("synergy");
+  if (cn == "deskflow" || cn == "synergy" || cn == "deskonnect")
+    return QString::fromLatin1(cn);
+  return {};
+}
+
 QString formatSSLFingerprint(const QByteArray &fingerprint, bool enableSeparators)
 {
   if (enableSeparators)

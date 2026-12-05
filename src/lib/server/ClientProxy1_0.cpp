@@ -182,9 +182,12 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
     map.insert("editable", manager);
     const auto incoming = deskonnect::layout::decode(QString::fromStdString(wire));
     if (map.value("machineDetails").toBool() && incoming.value("action") == "identify") {
-      const QJsonObject info{{"os", incoming.value("os").toString().left(16)},
+      QJsonObject info{{"os", incoming.value("os").toString().left(16)},
                              {"hostname", incoming.value("hostname").toString().left(253)},
                              {"user", incoming.value("user").toString().left(64)}, {"peer", peer}};
+      const auto product = incoming.value("product").toString();
+      if (product == "deskonnect" || product == "synergy" || product == "deskflow")
+        info.insert("product", product);
       if (info != m_peerDetails && (!m_lastIdentification.isValid() || m_lastIdentification.hasExpired(400))) {
         m_lastIdentification.start();
         m_peerDetails = info;

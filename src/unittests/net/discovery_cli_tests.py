@@ -114,7 +114,7 @@ class DiscoveryCLI(unittest.TestCase):
     def test_tls_requires_matching_fingerprint(self):
         cert, key = self.root / "cert.pem", self.root / "key.pem"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                        "-subj", "/CN=deskflow-test", "-keyout", str(key), "-out", str(cert)],
+                        "-subj", "/CN=symless.com/O=Symless", "-keyout", str(key), "-out", str(cert)],
                        check=True, capture_output=True)
         server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         server.load_cert_chain(str(cert), str(key))
@@ -128,6 +128,7 @@ class DiscoveryCLI(unittest.TestCase):
         rows = self.discover([peer], tls=True)
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["tls"])
+        self.assertEqual(rows[0]["product"], "synergy")
         self.assertEqual(rows[0]["protocol"], "barrier")
 
 

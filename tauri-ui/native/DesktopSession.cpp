@@ -245,6 +245,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   QJsonObject remoteMap, pendingManager, receipts, managers, applying;
   std::optional<ServerConfig> candidate;
   QString reloadId;
+  QString serverProduct;
   QJsonObject identities, connectedSince, invitation;
   QSet<QString> declined;
   QString missingLayouts, invitationDatabase, invitationHost;
@@ -254,7 +255,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   const auto &shareKey = Settings::Gui::ShareLayoutUser;
   bool shareUser = Settings::value(shareKey).toBool();
   auto localIdentity = [&] {
-    return QJsonObject{{"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
+    return QJsonObject{{"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
                        {"user", shareUser ? localUser : QString()}};
   };
   QTimer reloadRetry;
@@ -308,7 +309,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
         {"mode", core.mode() == Settings::CoreMode::Server ? "server" : "client"},
         {"clientOptions", clientOptions(false)}, {"clientDefaults", clientOptions(true)}, {"writable", Settings::isWritable()},
         {"missingLayouts", missingLayouts}, {"daemonOffline", daemonOffline}, {"hasHistory", !Settings::value(Settings::Client::RecentRemoteHosts).toStringList().isEmpty()}, {"invitation", invitation}, {"fingerprint", QString::fromLatin1(fingerprint.toHex(':').toUpper())},
-        {"machines", machines}, {"since", connectedSince}, {"startedAt", startedAt}, {"bounds", bounds},
+        {"machines", machines}, {"serverProduct", serverProduct}, {"since", connectedSince}, {"startedAt", startedAt}, {"bounds", bounds},
         {"localConnectedAt", localConnectedAt}, {"localUser", localUser}, {"shareUser", shareUser}, {"name", localName}, {"remoteMap", remoteMap}, {"revision", revision}, {"pendingManager", pendingManager}, {"managers", managers},
         {"screens", screens}, {"externalConfig", config.useExternalConfig()},
         {"clients", core.isStarted() ? QJsonArray::fromStringList(connectedClients) : QJsonArray{}},
@@ -418,6 +419,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     }
     if (state == ProcessState::Stopped) {
       startedAt = 0;
+      serverProduct.clear();
       identities = {};
       connectedSince = {};
       invitation = {};
@@ -450,6 +452,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, [&](auto state) {
     if (state != deskflow::core::ConnectionState::Connected) {
       remoteMap = {};
+      serverProduct.clear();
       localConnectedAt = 0;
     } else if (!localConnectedAt) {
       localConnectedAt = QDateTime::currentMSecsSinceEpoch();
@@ -472,6 +475,11 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     }
   });
   QObject::connect(&core, &CoreProcess::layoutMessage, &app, [&](const QString &command, const QString &wire) {
+    if (command == "serverProduct" && core.mode() == Settings::CoreMode::Client) {
+      serverProduct = wire;
+      publish();
+      return;
+    }
     auto data = deskonnect::layout::decode(wire);
     if (command == "remoteLayout" && core.mode() == Settings::CoreMode::Client &&
         core.connectionState() == deskflow::core::ConnectionState::Connected) {
@@ -481,7 +489,13 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     } else if (core.mode() == Settings::CoreMode::Server) {
       const auto session = data.value("session").toString();
       const auto peer = data.value("peer").toString();
-      if (command == "layoutDetails" && connectedClients.contains(peer)) {
+      if (command == "clientProduct" && connectedClients.contains(peer)) {
+        auto info = identities.value(peer).toObject();
+        info.insert("product", data.value("product"));
+        identities.insert(peer, info);
+      } else if (command == "layoutDetails" && connectedClients.contains(peer)) {
+        if (!data.contains("product") && identities.value(peer).toObject().contains("product"))
+          data.insert("product", identities.value(peer).toObject().value("product"));
         data.remove("peer");
         identities.insert(peer, data);
       } else if (command == "layoutReloaded" && candidate && data.value("id") == reloadId)

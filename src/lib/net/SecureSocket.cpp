@@ -14,6 +14,7 @@
 #include "common/Settings.h"
 #include "deskflow/ipc/CoreIpc.h"
 #include "mt/Lock.h"
+#include "io/StreamFilter.h"
 #include "net/FingerprintDatabase.h"
 #include "net/TCPSocket.h"
 #include "net/TSocketMultiplexerMethodJob.h"
@@ -38,6 +39,22 @@ struct Ssl
   SSL_CTX *m_context = nullptr;
   SSL *m_ssl = nullptr;
 };
+
+// Display hint only. Read the certificate on the accepted connection itself so
+// simultaneous handshakes cannot associate a certificate with the wrong peer.
+QString SecureSocket::peerProductHint(deskflow::IStream *stream)
+{
+  if (auto *filter = dynamic_cast<StreamFilter *>(stream))
+    stream = filter->getStream();
+  auto *socket = dynamic_cast<SecureSocket *>(stream);
+  if (!socket || socket->m_securityLevel != SecurityLevel::PeerAuth)
+    return {};
+
+  std::scoped_lock lock(socket->ssl_mutex_);
+  const auto *certificate = socket->m_ssl && socket->m_ssl->m_ssl
+      ? SSL_get0_peer_certificate(socket->m_ssl->m_ssl) : nullptr;
+  return deskflow::certificateProductHint(certificate);
+}
 
 static int verifyIgnoreCertCallback(X509_STORE_CTX *, void *)
 {

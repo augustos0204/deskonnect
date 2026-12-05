@@ -102,14 +102,14 @@ test("entrada manual funciona enquanto a busca aguarda e preserva a porta escolh
 });
 
 test("identifica marcas declaradas e reconhece peers sem marca", async t => {
-  const products = ["deskflow", "deskonnect", undefined, "outro"];
+  const products = ["deskflow", "synergy", "deskonnect", undefined, "outro"];
   const servers = products.map((product, i) => ({name:"Lab",host:`192.168.1.${i + 1}`,port:24800,os:"unknown",protocol:"barrier",tls:true,product}));
   const {page, doc} = await desktop(() => ({servers}));
   t.after(() => page.window.close());
   doc.getElementById("discover").click();
   await tick();
   assert.deepEqual([...doc.querySelectorAll(".server-entry small:last-child")].map(el => el.textContent.split(" · ")[0]),
-                   ["Deskflow","Deskonnect","Servidor compatível","Servidor compatível"]);
+                   ["Deskflow","Synergy","Deskonnect","Servidor compatível","Servidor compatível"]);
 });
 
 test("Minha mesa abre com o computador local e respeita posições e estados do servidor", async t => {
@@ -245,11 +245,12 @@ test("detalhes distinguem nome e hostname, mostram tempo, preservam foco e respe
   const {page,doc,callbacks,calls,profile} = await desktop(() => ({servers:[]}));
   t.after(() => page.window.close());
   const state = {...profile,mode:"server",process:"Started",revision:"1",clients:["Atlas"],
-    machines:{Atlas:{hostname:"win.lab",os:"windows"},Studio:{os:"macos",hostname:"mac.lab"}},localUser:"local-user",
+    machines:{Atlas:{product:"deskflow",hostname:"win.lab",os:"windows"},Studio:{os:"macos",hostname:"mac.lab"}},localUser:"local-user",
     since:{Atlas:Date.now()-125000},screens:[{name:"Studio",local:true,row:0,column:0},{name:"Atlas",row:1,column:0}]};
   callbacks["desktop-update"]({payload:{type:"state",value:state}});
   const info = doc.querySelector('[aria-label="Detalhes de Atlas"]');
   assert.equal(info.parentElement.querySelector(".os-icon").title,"Windows");
+  assert.equal(info.parentElement.querySelector(".product-icon").title, "Deskflow");
   info.click();
   const panel = doc.querySelector("#machinePanel");
   assert.ok(!panel.hidden && panel.textContent.includes("win.lab"));
@@ -483,4 +484,18 @@ test("trocar categoria mantém os campos montados e pausar a atividade preserva 
   assert.equal(doc.querySelector("#logs").textContent,"primeira");
   doc.querySelector("#pauseLogs").click();
   assert.equal(doc.querySelector("#logs").textContent,"segundaprimeira");
+});
+
+test("identifica o servidor da sessão e limpa a marca ao reconectar sem identidade", async t => {
+  const {page, doc, callbacks, profile} = await desktop();
+  t.after(() => page.window.close());
+  const state = {...profile, mode:"client", process:"Started", connection:"Connected", host:"lab.local"};
+  const update = data => callbacks["desktop-update"]({payload:{type:"state",value:data}});
+  update({...state, serverProduct:"synergy"});
+  assert.equal(doc.querySelector("#status .product-icon").title, "Synergy");
+  assert.equal(doc.querySelector("#peers .product-icon").title, "Synergy");
+  update({...state, connection:"Connecting", serverProduct:""});
+  assert.equal(doc.querySelector("#status .product-icon"), null);
+  update(state);
+  assert.equal(doc.querySelector("#status .product-icon").dataset.product, "unknown");
 });

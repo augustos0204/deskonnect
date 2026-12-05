@@ -659,7 +659,7 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
       return;
     }
     setConnectionState(state);
-  } else if (command == "remoteLayout" || command == "requestedLayout" || command == "layoutReloaded" || command == "layoutPeerLeft" || command == "layoutDetails") {
+  } else if (command == "serverProduct" || command == "clientProduct" || command == "remoteLayout" || command == "requestedLayout" || command == "layoutReloaded" || command == "layoutPeerLeft" || command == "layoutDetails") {
     Q_EMIT layoutMessage(command, args);
   } else if (command == "connectedClients") {
     const auto clients = args.isEmpty() ? QStringList() : args.split(",");
