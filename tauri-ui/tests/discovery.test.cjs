@@ -336,7 +336,7 @@ test("editor do servidor mantém o rascunho, valida a revisão e respeita arquiv
   const dialog = doc.querySelector("#serverEditor");
   dialog.showModal = () => { dialog.open = true; };
   const serverOptions = {options:{"server/protocol":"barrier","server/heartbeat":5000,"server/clipboardSize":3,"server/switchDelay":250,"server/switchDoubleTap":250},
-    aliases:{Atlas:["original"]}, corners:{Atlas:{size:0,blocked:[false,false,false,false]}}, keyboards:{Atlas:{modifiers:[0,1,2,3,4,5],fixes:[false,false,false,false],weakFocus:false}}, shortcuts:[]};
+    aliases:{Atlas:["original"]}, corners:{Atlas:{size:0,blocked:[false,false,false,false]}}, keyboards:{Atlas:{modifiers:[0,1,2,3,4,5],fixes:[false,false,false,false],weakFocus:false}}, shortcuts:[], navigationKeys:["Control+Alt+Right","Control+Alt+Up","Control+Meta"]};
   const show = (editorRevision, extra = {}) => callbacks["desktop-update"]({payload:{type:"state",value:{
     ...profile,writable:true,serverOptions,editorRevision,...extra}}});
   show("first");
@@ -344,7 +344,7 @@ test("editor do servidor mantém o rascunho, valida a revisão e respeita arquiv
   const alias = doc.querySelector("#serverAliases input");
   alias.value = "lab, office";
   alias.dispatchEvent(new page.window.Event("input", {bubbles:true}));
-  doc.querySelector("#addShortcut").click();
+  assert.equal(doc.querySelectorAll("#serverShortcuts input").length, 3);
   const key = doc.querySelector("#serverShortcuts input");
   key.value = "Control+F1";
   key.dispatchEvent(new page.window.Event("input",{bubbles:true}));
@@ -355,7 +355,7 @@ test("editor do servidor mantém o rascunho, valida a revisão e respeita arquiv
   assert.equal(saved.action,"saveServerOptions");
   assert.equal(saved.revision,"first");
   assert.deepEqual([...saved.options.aliases.Atlas],["lab","office"]);
-  assert.equal(saved.options.shortcuts[0].actions[0].type,5);
+  assert.equal(saved.options.navigationKeys[0],"Control+F1");
   callbacks["desktop-update"]({payload:{type:"serverEditorError",value:"Recarregue o perfil."}});
   assert.equal(doc.querySelector("#serverEditorMessage").textContent,"Recarregue o perfil.");
   assert.equal(key.value,"Control+F1");
@@ -498,4 +498,48 @@ test("identifica o servidor da sessão e limpa a marca ao reconectar sem identid
   assert.equal(doc.querySelector("#status .product-icon"), null);
   update(state);
   assert.equal(doc.querySelector("#status .product-icon").dataset.product, "unknown");
+});
+
+test("o seletor mantém a seleção mais recente se o snapshot chegar atrasado", async t => {
+  const page = new JSDOM(web("selector.html"), {runScripts:"outside-only"});
+  t.after(() => page.window.close());
+  let update, complete;
+  page.window.__TAURI__ = {
+    core: {invoke: () => new Promise(resolve => { complete = resolve; })},
+    event: {listen: async (_, callback) => { update = callback; }}
+  };
+  page.window.eval(web("selector.js"));
+  await tick();
+  update({payload:{choices:[{number:3,name:"<Studio>"}], selected:"<Studio>"}});
+  complete({choices:[{number:1,name:"Old"}], selected:"Old"});
+  await tick();
+  const item = page.window.document.querySelector("li");
+  assert.equal(item.textContent, "3 · <Studio>");
+  assert.equal(item.getAttribute("aria-current"), "true");
+  assert.equal(item.childElementCount, 0);
+});
+
+test("os avisos mostram o estado confirmado e a borda de entrada e descartam estados inválidos", async t => {
+  const page = new JSDOM(web("feedback.html"), {runScripts:"outside-only"});
+  t.after(() => page.window.close());
+  let update, snapshot;
+  page.window.__TAURI__ = {
+    core: {invoke: () => new Promise(resolve => { snapshot = resolve; })},
+    event: {listen: async (_, callback) => { update = callback; }}
+  };
+  page.window.eval(web("feedback.js"));
+  await tick();
+  const stage = page.window.document.querySelector("main");
+  update({payload:{kind:"lock", locked:true}});
+  snapshot({kind:"lock", locked:false});
+  await tick();
+  assert.equal(stage.textContent, "Bordas travadas");
+  update({payload:{kind:"lock", locked:false}});
+  assert.equal(stage.textContent, "Bordas liberadas");
+  for (const edge of ["top","right","bottom","left"]) {
+    update({payload:{kind:"crossing", edge}});
+    assert.equal(stage.firstElementChild.dataset.edge, edge);
+  }
+  update({payload:{kind:"crossing", edge:"invalid"}});
+  assert.equal(stage.childElementCount, 0);
 });

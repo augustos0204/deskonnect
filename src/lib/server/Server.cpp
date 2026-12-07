@@ -7,6 +7,8 @@
  */
 
 #include "server/Server.h"
+#include "common/Settings.h"
+#include <QJsonArray>
 
 #include "base/IEventQueue.h"
 #include "base/Log.h"
@@ -123,6 +125,15 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
     m_primaryClient->fakeInputEnd();
   });
 
+  m_events->addHandler(EventTypes::ServerSelectorPress, m_inputFilter, [this](const Event &event) {
+    armSelector(static_cast<const IPlatformComputer::KeyInfo *>(event.getData())->m_mask);
+  });
+  m_events->addHandler(EventTypes::ServerSelectorRelease, m_inputFilter, [this](const Event &) { finishSelector(true); });
+  m_events->addHandler(EventTypes::PrimaryComputerHotkeyDown, m_inputFilter, [this](const Event &event) {
+    auto id = static_cast<const IPlatformComputer::HotKeyInfo *>(event.getData())->m_id;
+    if (auto it = m_selectorKeys.find(id); it != m_selectorKeys.end()) navigateSelector(it->second);
+  });
+  m_screenNumbers = Settings::value("navigation/numbers").toMap();
   // add connection
   addClient(m_primaryClient);
 
@@ -151,10 +162,15 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
     LOG_INFO("default computer lock is on, locking cursor to computer");
     m_lockedToComputer = true;
   }
+  publishFocus();
 }
 
 Server::~Server()
 {
+  finishSelector(false);
+  m_events->removeHandler(EventTypes::ServerSelectorPress, m_inputFilter);
+  m_events->removeHandler(EventTypes::ServerSelectorRelease, m_inputFilter);
+  m_events->removeHandler(EventTypes::PrimaryComputerHotkeyDown, m_inputFilter);
   // remove event handlers and timers
   using enum EventTypes;
   m_events->removeHandler(KeyStateKeyDown, m_inputFilter);
@@ -338,6 +354,7 @@ void Server::sendConnectedClientsIpc() const
     }
   }
   ipcSendToClient("connectedClients", clientList.join(","));
+  publishFocus();
 }
 
 std::string Server::getName(const BaseClientProxy *client) const
@@ -409,7 +426,7 @@ int32_t Server::getJumpZoneSize(const BaseClientProxy *client) const
   }
 }
 
-void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool forScreensaver)
+void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool forScreensaver, Direction crossing)
 {
   assert(dst != nullptr);
 
@@ -498,13 +515,20 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
 #endif
 
     // cut over
+    finishSelector(false);
     m_active = dst;
+    publishFocus();
 
     // increment enter sequence number
     ++m_seqNum;
 
     // enter new computer
     m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);
+    if (crossing != Direction::NoDirection) {
+      const char *edge = crossing == Direction::Left ? "right" : crossing == Direction::Right ? "left" :
+                         crossing == Direction::Top ? "bottom" : "top";
+      publishFeedback({{"kind", "crossing"}, {"edge", edge}});
+    }
 
     if (m_enableClipboard) {
       // send the clipboard data to new active computer
@@ -1246,6 +1270,8 @@ void Server::handleClipboardChanged(const Event &event, BaseClientProxy *client)
 void Server::handleKeyDownEvent(const Event &event)
 {
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
+  if (m_selectorTimer && m_selectedComputer.empty() &&
+      !(info->m_key >= kKeyShift_L && info->m_key <= kKeyHyper_R)) finishSelector(false);
   auto lang = AppUtil::instance().getCurrentLanguageCode();
   onKeyDown(info->m_key, info->m_mask, info->m_button, lang, info->m_computers.c_str());
 }
@@ -1303,7 +1329,7 @@ void Server::handleSwitchWaitTimeout()
   }
 
   // switch computer
-  switchComputer(m_switchComputer, m_switchWaitX, m_switchWaitY, false);
+  switchComputer(m_switchComputer, m_switchWaitX, m_switchWaitY, false, m_switchDir);
 }
 
 void Server::handleClientDisconnected(BaseClientProxy *client)
@@ -1359,11 +1385,112 @@ void Server::handleSwitchInDirectionEvent(const Event &event)
   }
 }
 
+std::vector<std::string> Server::navigationOrder() const
+{
+  std::vector<std::string> order;
+  const auto screens = deskonnect::layout::snapshot().value("screens").toArray();
+  for (const auto &item : screens) {
+    auto name = item.toObject().value("name").toString().toStdString();
+    if (m_clients.contains(name) && std::ranges::find(order, name) == order.end()) order.push_back(name);
+  }
+  for (const auto &[name, client] : m_clients)
+    if (std::ranges::find(order, name) == order.end()) order.push_back(name);
+  return order;
+}
+
+void Server::publishFocus() const
+{
+  QJsonObject connectedNumbers;
+  for (const auto &[name, client] : m_clients) {
+    const auto computer = QString::fromStdString(name);
+    connectedNumbers.insert(computer, m_screenNumbers.value(computer).toInt());
+  }
+  ipcSendToClient("deskFocus", deskonnect::layout::encode({
+    {"computer", QString::fromStdString(getName(m_active))}, {"locked", m_lockedToComputer},
+    {"numbers", connectedNumbers}
+  }));
+}
+
+void Server::publishFeedback(const QJsonObject &state)
+{
+  if (m_active == m_primaryClient)
+    ipcSendToClient("screenFeedback", deskonnect::layout::encode(state));
+  else if (auto *peer = dynamic_cast<ClientProxy1_0 *>(m_active))
+    peer->sendFeedback(state);
+}
+
+void Server::publishSelector(bool visible)
+{
+  QJsonArray choices;
+  if (visible) {
+    for (const auto &name : navigationOrder()) {
+      const auto text = QString::fromStdString(name);
+      choices.append(QJsonObject{{"name",text},{"number",m_screenNumbers.value(text).toInt()}});
+    }
+  }
+  QJsonObject state{{"visible",visible},{"choices",choices},{"selected",QString::fromStdString(m_selectedComputer)}};
+  if (m_active == m_primaryClient)
+    ipcSendToClient("screenSelector", deskonnect::layout::encode(state));
+  else if (auto *peer = dynamic_cast<ClientProxy1_0 *>(m_active))
+    peer->sendSelector(state);
+}
+
+void Server::armSelector(KeyModifierMask mask)
+{
+  if (m_selectorTimer || !m_selectedComputer.empty() || m_clients.size() < 2) return;
+  const KeyID keys[] = {kKeyLeft, kKeyRight, kKeyUp, kKeyDown, kKeyEscape,
+                        '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  for (KeyID key : keys) {
+    const auto id = m_primaryClient->registerHotKey(key, mask);
+    if (id) m_selectorKeys.emplace(id, key);
+  }
+  m_selectorTimer = m_events->newOneShotTimer(0.24, nullptr);
+  m_events->addHandler(EventTypes::Timer, m_selectorTimer, [this](const Event &) {
+    if (m_selectedComputer.empty()) m_selectedComputer = getName(m_active);
+    publishSelector(true);
+  });
+}
+
+void Server::finishSelector(bool commit)
+{
+  if (!m_selectorTimer) return;
+  m_events->removeHandler(EventTypes::Timer, m_selectorTimer);
+  m_events->deleteTimer(m_selectorTimer);
+  m_selectorTimer = nullptr;
+  for (const auto &[id,key] : m_selectorKeys) m_primaryClient->unregisterHotKey(id);
+  m_selectorKeys.clear();
+  if (m_selectedComputer.empty()) return;
+  publishSelector(false);
+  const auto name = std::exchange(m_selectedComputer, {});
+  if (commit && m_clients.contains(name) && m_clients.at(name) != m_active) jumpToComputer(m_clients.at(name));
+}
+
+void Server::navigateSelector(KeyID key)
+{
+  if (key == kKeyEscape) { finishSelector(false); return; }
+  const auto order = navigationOrder();
+  if (key >= '1' && key <= '9') {
+    for (const auto &name : order) {
+      if (m_screenNumbers.value(QString::fromStdString(name)).toInt() == int(key - '0')) {
+        m_selectedComputer = name;
+        finishSelector(true);
+        return;
+      }
+    }
+    return;
+  }
+  if (m_selectedComputer.empty()) m_selectedComputer = getName(m_active);
+  const auto current = std::ranges::find(order, m_selectedComputer);
+  if (current == order.end()) { finishSelector(false); return; }
+  const auto index = std::distance(order.begin(), current);
+  const auto step = key == kKeyLeft || key == kKeyUp ? -1 : 1;
+  m_selectedComputer = order[(index + order.size() + step) % order.size()];
+  publishSelector(true);
+}
+
 void Server::handleToggleComputerEvent(const Event &)
 {
-  // Get the list of connected computers in config order
-  std::vector<std::string> computers;
-  getClients(computers);
+  const auto computers = navigationOrder();
 
   if (computers.size() < 2) {
     LOG_ERR("not enough computers to toggle");
@@ -1450,6 +1577,8 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
   // enter new state
   if (newState != m_lockedToComputer) {
     m_lockedToComputer = newState;
+    publishFeedback({{"kind", "lock"}, {"locked", newState}});
+    publishFocus();
     LOG_INFO("cursor %s current computer", m_lockedToComputer ? "locked to" : "unlocked from");
 
     m_primaryClient->reconfigure(getActivePrimarySides());
@@ -1719,7 +1848,7 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
     // should we switch or not?
     if (isSwitchOkay(newComputer, dir, x, y, xc, yc)) {
       // switch computer
-      switchComputer(newComputer, x, y, false);
+      switchComputer(newComputer, x, y, false, dir);
       return true;
     }
   }
@@ -1788,6 +1917,7 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
 
   // find direction of neighbor and get the neighbor
   bool jump = true;
+  Direction dir = Direction::NoDirection;
   BaseClientProxy *newComputer;
   do {
     // clamp position to computer
@@ -1804,7 +1934,6 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
       yc = ay + ah - 1;
     }
 
-    Direction dir;
     using enum Direction;
     if (m_x < ax) {
       dir = Left;
@@ -1871,7 +2000,7 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
     int32_t newY = m_y;
 
     // switch computers
-    switchComputer(newComputer, newX, newY, false);
+    switchComputer(newComputer, newX, newY, false, dir);
   } else {
     // same computer.  clamp mouse to edge.
     m_x = xOld + dx;
@@ -1930,6 +2059,14 @@ bool Server::addClient(BaseClientProxy *client)
   m_clientSet.insert(client);
   m_clients.try_emplace(name, client);
 
+  const auto computerName = QString::fromStdString(name);
+  if (!m_screenNumbers.contains(computerName)) {
+    int number = 1;
+    while (m_screenNumbers.values().contains(number)) ++number;
+    m_screenNumbers.insert(computerName, number);
+    Settings::setValue("navigation/numbers", m_screenNumbers);
+  }
+  publishFocus();
   // initialize client data
   int32_t x;
   int32_t y;
@@ -1957,6 +2094,7 @@ bool Server::removeClient(BaseClientProxy *client)
   m_events->removeHandler(ClipboardChanged, client->getEventTarget());
 
   // remove from list
+  if (m_selectedComputer == getName(client) || client == m_active) finishSelector(false);
   m_clients.erase(getName(client));
   m_clientSet.erase(i);
 
@@ -2065,7 +2203,9 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
     );
 
     // cut over
+    finishSelector(false);
     m_active = m_primaryClient;
+    publishFocus();
 
     // enter new computer (unless we already have because of the
     // screen saver)

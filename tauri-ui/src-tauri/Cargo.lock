@@ -597,6 +597,8 @@ dependencies = [
 name = "deskonnect-desktop"
 version = "0.1.0"
 dependencies = [
+ "core-graphics",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",

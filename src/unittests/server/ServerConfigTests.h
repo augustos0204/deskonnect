@@ -12,6 +12,7 @@ class ServerConfigTests : public QObject
 private Q_SLOTS:
   void equalityCheck();
   void applyLiveLinks();
+  void navigationActionArguments();
   void equalityCheck_diff_options();
   void equalityCheck_diff_alias();
   void equalityCheck_diff_filters();

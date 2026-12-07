@@ -166,6 +166,20 @@ bool ClientProxy1_0::parseHandshakeMessage(const uint8_t *code)
   return false;
 }
 
+void ClientProxy1_0::sendFeedback(const QJsonObject &state)
+{
+  if (!m_feedbackSupported) return;
+  const auto wire = deskonnect::layout::encode({{"feedback", state}}).toStdString();
+  ProtocolUtil::writef(getStream(), "KMLS%s", &wire);
+}
+
+void ClientProxy1_0::sendSelector(const QJsonObject &state)
+{
+  if (!m_selectorSupported) return;
+  const auto wire = deskonnect::layout::encode({{"selector", state}}).toStdString();
+  if (wire.size() <= deskonnect::layout::maxPayload) ProtocolUtil::writef(getStream(), "KMLS%s", &wire);
+}
+
 bool ClientProxy1_0::parseMessage(const uint8_t *code)
 {
   if (memcmp(code, "KMLQ", 4) == 0 && !m_layoutPeer.empty()) {
@@ -182,7 +196,9 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
     map.insert("editable", manager);
     const auto incoming = deskonnect::layout::decode(QString::fromStdString(wire));
     if (map.value("machineDetails").toBool() && incoming.value("action") == "identify") {
-      QJsonObject info{{"os", incoming.value("os").toString().left(16)},
+      m_feedbackSupported = incoming.value("feedback").toBool();
+      m_selectorSupported = incoming.value("selector").toBool();
+      QJsonObject info{{"monitor", incoming.value("monitor").toObject()}, {"os", incoming.value("os").toString().left(16)},
                              {"hostname", incoming.value("hostname").toString().left(253)},
                              {"user", incoming.value("user").toString().left(64)}, {"peer", peer}};
       const auto product = incoming.value("product").toString();

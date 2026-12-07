@@ -250,6 +250,7 @@ std::uint32_t EiComputer::registerHotKey(KeyID key, KeyModifierMask mask)
 
 void EiComputer::unregisterHotKey(uint32_t id)
 {
+  if (id == m_heldModifierHotKey) m_heldModifierHotKey = 0;
   for (auto it = m_hotkeys.begin(); it != m_hotkeys.end(); ++it) {
     if (it->second.removeById(id)) {
       if (it->second.empty())
@@ -741,6 +742,20 @@ bool EiComputer::onHotkey(KeyID keyid, bool isPressed, KeyModifierMask mask)
   // This is the implementation if InputCapture is active. If InputCapture is not active,
   // the hotkey is handled by the portal and we don't get here.
 
+  if (keyid >= kKeyShift_L && keyid <= kKeyHyper_R) {
+    mask &= ~(KeyModifierCapsLock | KeyModifierNumLock | KeyModifierScrollLock);
+    const auto modifiers = m_hotkeys.find(kKeyNone);
+    if (isPressed && !m_heldModifierHotKey && modifiers != m_hotkeys.end()) {
+      m_heldModifierHotKey = modifiers->second.findByMask(mask);
+      if (m_heldModifierHotKey) {
+        m_heldModifierMask = mask;
+        sendEvent(EventTypes::PrimaryComputerHotkeyDown, HotKeyInfo::alloc(m_heldModifierHotKey));
+      }
+    } else if (!isPressed && m_heldModifierHotKey && (mask & m_heldModifierMask) != m_heldModifierMask) {
+      sendEvent(EventTypes::PrimaryComputerHotkeyUp, HotKeyInfo::alloc(m_heldModifierHotKey));
+      m_heldModifierHotKey = 0;
+    }
+  }
   auto it = m_hotkeys.find(keyid);
 
   if (it == m_hotkeys.end()) {

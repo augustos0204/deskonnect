@@ -224,6 +224,18 @@ public:
     IEventQueue *m_events;
   };
 
+  class SelectorAction : public Action
+  {
+  public:
+    SelectorAction(IEventQueue *events, KeyModifierMask mask) : m_events(events), m_mask(mask) {}
+    Action *clone() const override { return new SelectorAction(*this); }
+    std::string format() const override { return "chooseScreen()"; }
+    void perform(const Event &event) override;
+  private:
+    IEventQueue *m_events;
+    KeyModifierMask m_mask;
+  };
+
   // KeyboardBroadcastAction
   class KeyboardBroadcastAction : public Action
   {

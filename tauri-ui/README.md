@@ -103,3 +103,36 @@ Cada monitor mostra o nome configurado e um ícone do sistema informado pela má
 Ao arrastar, a silhueta translúcida marca o encaixe válido mais próximo do ponteiro, inclusive no espaço vazio da mesa. Ao soltar, ela permanece até a confirmação ou recusa. As animações respeitam a preferência de movimento reduzido do sistema.
 
 Na lista de servidores, na sessão e nos monitores, **DF** identifica Deskflow, **S** identifica Synergy e **DK** identifica Deskonnect. O ícone usa a marca declarada no anúncio ou no canal de layout, ou os campos reconhecidos de um certificado TLS já aceito. Esses dados servem apenas para exibição. Uma conexão sem identificação suficiente mostra **?**, inclusive quando usa o protocolo Synergy.
+
+## Navegação entre computadores
+
+Em **Preferências → Editor do servidor → Atalhos**, o perfil interno permite alterar três combinações. As regras de perfis antigos continuam salvas. Uma conexão com servidor Deskflow ou Synergy segue os atalhos configurados naquele servidor.
+
+| Ação no servidor Deskonnect | Padrão | Comportamento |
+| --- | --- | --- |
+| Próxima tela | Ctrl+Alt+→ | Percorre os computadores conectados na ordem da mesa, linha por linha, e volta ao primeiro. Sem mapa visual, usa a ordem dos nomes. |
+| Travar ou liberar bordas | Ctrl+Alt+↑ | Impede a travessia pelo mouse. A trava acompanha a troca por teclado até ser desligada. |
+| Escolher tela | Ctrl+Meta | Segure para abrir. Use as setas e solte para confirmar, ou Esc para cancelar. A combinação com um número de 1 a 9 escolhe o computador diretamente. |
+
+Meta corresponde a Command no Mac e a Windows ou Super nos outros teclados. O servidor atribui o número na primeira conexão e o reserva para reconexões. A mesa mostra esse número e destaca o computador em foco.
+
+A janela do seletor ocupa o monitor que contém o ponteiro no computador controlado. O Deskonnect informa ao servidor nome, posição, dimensões e escala do monitor quando o sistema disponibiliza esses dados. Clientes Deskflow e Synergy podem participar das trocas por teclado. A exibição remota do seletor requer a interface Deskonnect no computador controlado. Em Wayland com múltiplos monitores, a janela fica oculta quando o compositor não fornece a posição global. A sobreposição em jogos com fullscreen exclusivo depende da plataforma e requer homologação local.
+
+No Linux/X11, com as dependências do teste de compatibilidade e `xdotool`, o comando abaixo exercita a navegação usando o core recém-compilado, um cliente Deskflow e displays Xvfb isolados. Também verifica o anúncio de um monitor e a abertura e o fechamento do seletor remoto entre dois cores Deskonnect.
+
+```sh
+python3 src/unittests/net/deskflow_interop_test.py build/core/bin/deskonnect-core "$(command -v deskflow-core)" --navigation
+```
+
+
+No macOS, o teste abaixo abre uma cópia temporária do desktop com o controlador simulado. Ele mede a janela real com Core Graphics, compara seus limites aos do monitor sob o ponteiro e verifica que o aplicativo ativo é preservado. Execute em uma sessão gráfica local.
+
+```sh
+python3 tauri-ui/tests/macos_selector_smoke.py build/desktop/bin/deskonnect-desktop
+```
+
+### Avisos sobre a tela
+
+Ao travar ou liberar as bordas, uma cápsula escura com o ícone do Deskonnect exibe o estado no alto do monitor sob o ponteiro. Ao cruzar para outro computador com o mouse, um reflexo líquido aparece por 400 ms na borda de entrada do destino. A troca pelos atalhos mantém o seletor e o ciclo sem esse reflexo.
+
+Os avisos usam uma janela transparente que ignora cliques e não solicita foco. A preferência do sistema por movimento reduzido mantém a mensagem de trava estática e suprime a onda de travessia. A exibição remota depende de o cliente Deskonnect anunciar suporte a avisos. Aplicam-se os mesmos limites de posicionamento e fullscreen do seletor. O build para macOS habilita a opção de transparência de webviews do Tauri (`macos-private-api`).

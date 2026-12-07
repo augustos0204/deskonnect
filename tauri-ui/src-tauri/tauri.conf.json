@@ -6,7 +6,10 @@
   "build": { "frontendDist": "../web" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "label": "main", "title": "Deskonnect", "width": 980, "height": 700, "minWidth": 340, "minHeight": 360, "dragDropEnabled": false, "visible": true, "theme": "Dark" }],
+    "macOSPrivateApi": true,
+    "windows": [{ "label": "main", "title": "Deskonnect", "width": 980, "height": 700, "minWidth": 340, "minHeight": 360, "dragDropEnabled": false, "visible": true, "theme": "Dark" },
+      { "label": "selector", "url": "selector.html", "title": "Escolher tela", "visible": false, "focus": false, "focusable": false, "decorations": false, "resizable": false, "skipTaskbar": true, "alwaysOnTop": true, "visibleOnAllWorkspaces": true, "dragDropEnabled": false },
+      { "label": "feedback", "url": "feedback.html", "title": "Deskonnect", "width": 240, "height": 64, "visible": false, "focus": false, "focusable": false, "transparent": true, "shadow": false, "decorations": false, "resizable": false, "skipTaskbar": true, "alwaysOnTop": true, "visibleOnAllWorkspaces": true, "dragDropEnabled": false }],
     "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; img-src 'self' data:" }
   },
   "bundle": { "active": true, "icon": ["icons/icon.png", "../../src/apps/res/deskonnect.ico", "../../src/apps/res/Deskonnect.icns"] }

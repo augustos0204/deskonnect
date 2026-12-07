@@ -692,6 +692,7 @@ uint32_t XWindowsComputer::registerHotKey(KeyID key, KeyModifierMask mask)
       (CLOG_DEBUG "registered hotkey %s (id=%04x mask=%04x) as id=%d", deskflow::KeyMap::formatKey(key, mask).c_str(),
        key, mask, id)
   );
+  if (key == kKeyNone) m_modifierOnlyHotKeys.insert(id);
   return id;
 }
 
@@ -719,6 +720,8 @@ void XWindowsComputer::unregisterHotKey(uint32_t id)
     LOG_DEBUG("unregistered hotkey id=%d", id);
   }
 
+  m_modifierOnlyHotKeys.erase(id);
+  if (id == m_heldModifierHotKey) m_heldModifierHotKey = 0;
   // discard hot key from map and record old id for reuse
   m_hotKeys.erase(i);
   m_oldHotKeyIDs.push_back(id);
@@ -1417,6 +1420,18 @@ void XWindowsComputer::onKeyRelease(XKeyEvent &xkey, bool isRepeat)
 
 bool XWindowsComputer::onHotKey(const XKeyEvent &xkey, bool isRepeat)
 {
+  // On release X11 still includes the released modifier in xkey.state.
+  if (xkey.type == KeyRelease && !isRepeat && m_heldModifierHotKey) {
+    const auto &keys = m_hotKeys.at(m_heldModifierHotKey);
+    for (const auto &[code, mask] : keys) {
+      if (code == int(xkey.keycode)) {
+        m_events->addEvent(Event(EventTypes::PrimaryComputerHotkeyUp, getEventTarget(),
+                                 HotKeyInfo::alloc(m_heldModifierHotKey)));
+        m_heldModifierHotKey = 0;
+        return true;
+      }
+    }
+  }
   // find the hot key id
   HotKeyToIDMap::const_iterator i = m_hotKeyToIDMap.find(HotKeyItem(xkey.keycode, xkey.state));
   if (i == m_hotKeyToIDMap.end()) {
@@ -1427,6 +1442,7 @@ bool XWindowsComputer::onHotKey(const XKeyEvent &xkey, bool isRepeat)
   EventTypes type;
   if (xkey.type == KeyPress) {
     type = EventTypes::PrimaryComputerHotkeyDown;
+    if (m_modifierOnlyHotKeys.contains(i->second)) m_heldModifierHotKey = i->second;
   } else if (xkey.type == KeyRelease) {
     type = EventTypes::PrimaryComputerHotkeyUp;
   } else {

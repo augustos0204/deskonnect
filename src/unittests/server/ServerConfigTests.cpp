@@ -9,6 +9,8 @@
 
 #include "server/Config.h"
 
+#include <sstream>
+
 class OnlySystemFilter : public InputFilter::Condition
 {
 public:
@@ -29,6 +31,24 @@ public:
 };
 
 using namespace deskflow::server;
+
+void ServerConfigTests::navigationActionArguments()
+{
+  std::istringstream stream;
+  ConfigReadContext context(stream);
+  for (const std::string action : {"switchToNextScreen", "chooseScreen", "lockCursorToScreen"}) {
+    const auto toggle = action == "lockCursorToScreen";
+    const auto line = action + (toggle ? "(toggle)" : "()");
+    std::size_t pos = 0;
+    std::string name;
+    ConfigReadContext::ArgList args;
+    context.parseNameWithArgs("action", line, ",;\n", pos, name, args);
+    QCOMPARE(name, action);
+    QCOMPARE(pos, line.size());
+    QCOMPARE(args.size(), toggle ? 1u : 0u);
+    if (toggle) QCOMPARE(args.front(), "toggle");
+  }
+}
 
 void ServerConfigTests::applyLiveLinks()
 {

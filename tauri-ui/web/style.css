@@ -145,3 +145,10 @@ form output { display:block; margin-block:6px; }
 .product-icon[data-product=deskonnect]::before { content:"DK"; }
 .product-icon[data-product=synergy]::before { content:"S"; }
 .screen > .product-icon { position:absolute; top:6px; left:32px; }
+
+.screen[data-focused=true] { outline: 2px solid #a5eddb; outline-offset: 2px; }
+body.screen-picker { margin:0; min-height:100vh; display:grid; grid-template-rows:auto auto auto; place-content:center; text-align:center; background:#121928; color:white; }
+.screen-picker h1 { text-align:center; }
+.screen-picker ul { display:flex; flex-wrap:wrap; justify-content:center; gap:1rem; padding:0; max-width:85vw; }
+.screen-picker li { max-width:22rem; overflow-wrap:anywhere; list-style:none; padding:1.2rem; border:2px solid #637391; border-radius:.75rem; }
+.screen-picker [aria-current=true] { border-color:#a5eddb; background:#294658; }

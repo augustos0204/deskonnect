@@ -245,6 +245,8 @@ private:
   using HotKeyMap = std::map<KeyID, HotKeySet>;
 
   HotKeyMap m_hotkeys;
+  uint32_t m_heldModifierHotKey = 0;
+  KeyModifierMask m_heldModifierMask = 0;
   [[no_unique_address]] XDGPowerManager m_powerManager;
 };
 

@@ -46,6 +46,7 @@ public:
     return m_Hotkeys;
   }
 
+  static QStringList navigationKeys();
   QJsonObject editorOptions() const;
   QString applyEditorOptions(const QJsonObject &options);
   QString changeComputer(const QString &name, const QString &replacement, bool remove);

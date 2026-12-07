@@ -314,6 +314,8 @@ private:
   HotKeyMap m_hotKeys;
   HotKeyIDList m_oldHotKeyIDs;
   HotKeyToIDMap m_hotKeyToIDMap;
+  uint32_t m_heldModifierHotKey = 0;
+  UINT m_heldModifierMask = 0;
 
   // map of button state
   bool m_buttons[NumButtonIDs];

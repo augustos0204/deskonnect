@@ -39,6 +39,8 @@ public:
     m_layoutAuthenticated = authenticated;
   }
 
+  void sendFeedback(const QJsonObject &state);
+  void sendSelector(const QJsonObject &state);
   const QString &layoutSession() const { return m_layoutSession; }
 
   // IComputer
@@ -108,6 +110,8 @@ protected:
 private:
   using MessageParser = bool (ClientProxy1_0::*)(const uint8_t *);
 
+  bool m_feedbackSupported = false;
+  bool m_selectorSupported = false;
   std::string m_layoutPeer;
   bool m_layoutAuthenticated = false;
   const QString m_layoutSession = QUuid::createUuid().toString(QUuid::WithoutBraces);

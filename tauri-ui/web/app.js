@@ -357,6 +357,11 @@ function renderDetails() {
     facts.push([isHost ? "Compartilhando há" : "Conectado há",
       minutes === 0 ? "Menos de 1 min" : minutes + " min"]);
   }
+  if (lastProfile.focus?.computer === piece.name) {
+    const display = lastProfile.focus.monitor;
+    facts.push(["Monitor em foco", display?.name || (display?.width ? display.width + " × " + display.height : "Não informado")]);
+    facts.push(["Bordas", lastProfile.focus.locked ? "Travadas" : "Livres"]);
+  }
   const dl = $("machineFacts");
   dl.replaceChildren();
   for (const [key,value] of facts) {
@@ -451,8 +456,13 @@ function drawDesk(s) {
   for (const piece of pieces) {
     const label = piece.primary ? "Servidor" : piece.local ? "Este computador" :
       clients.includes(piece.name) ? "Conectado" : "Desconectado";
+    const number = s.focus?.numbers?.[piece.name];
+    const displayName = number ? number + " · " + piece.name : piece.name;
+    const focused = s.focus?.computer === piece.name;
     if (sameCards) {
       const node = nodes.get(piece.name);
+      node.dataset.focused = String(focused);
+      node.querySelector("strong").textContent = displayName;
       node.querySelector("small").textContent = label;
       const badge = node.querySelector(".product-icon");
       if (badge.dataset.product !== (info(piece).product || "unknown")) badge.replaceWith(productIcon(info(piece).product));
@@ -466,7 +476,9 @@ function drawDesk(s) {
     screen.style.gridColumn = String(piece.column - left + 1);
     screen.style.gridRow = String(piece.row - top + 1);
     const name = document.createElement("strong");
-    name.textContent = name.title = piece.name;
+    screen.dataset.focused = String(focused);
+    name.title = piece.name;
+    name.textContent = displayName;
     const state = document.createElement("small");
     state.textContent = label;
     const details = document.createElement("button");

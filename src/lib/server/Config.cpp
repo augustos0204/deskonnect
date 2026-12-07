@@ -878,6 +878,14 @@ void Config::parseAction(
     action = new InputFilter::SwitchInDirectionAction(m_events, direction);
   }
 
+  else if (name == "chooseScreen") {
+    const auto *key = dynamic_cast<const InputFilter::KeystrokeCondition *>(rule.getCondition());
+    if (!args.empty() || !key || !activate)
+      throw ServerConfigReadException(s, "chooseScreen() requires a keystroke condition");
+    action = new InputFilter::SelectorAction(m_events, key->getMask());
+
+  }
+
   else if (name == "switchToNextScreen") {
     if (!args.empty()) {
       throw ServerConfigReadException(s, "syntax for action: switchToNextScreen");
@@ -1424,17 +1432,12 @@ void ConfigReadContext::parseNameWithArgs(
     i = j;
 
     // trim whitespace
-    j = arg.find_first_not_of(" \t");
-    if (j != std::string::npos) {
-      arg.erase(0, j);
+    const auto first = arg.find_first_not_of(" \t");
+    if (first != std::string::npos) {
+      args.push_back(arg.substr(first, arg.find_last_not_of(" \t") - first + 1));
+    } else if (line[i] != ')' || !args.empty()) {
+      throw ServerConfigReadException(*this, "empty argument");
     }
-    j = arg.find_last_not_of(" \t");
-    if (j != std::string::npos) {
-      arg.erase(j + 1);
-    }
-
-    // save arg
-    args.push_back(arg);
 
     // exit loop at end of arguments
     if (line[i] == ')') {

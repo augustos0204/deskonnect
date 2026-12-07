@@ -18,6 +18,11 @@ use tauri::{AppHandle, Manager, State};
 struct Controller {
     running: AtomicBool,
     quitting: AtomicBool,
+    monitor_active: AtomicBool,
+    selector: std::sync::Mutex<Value>,
+    feedback: std::sync::Mutex<Value>,
+    #[cfg(native_session)]
+    feedback_deadline: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 fn core_program() -> Result<PathBuf, String> {
@@ -49,6 +54,9 @@ fn core_program() -> Result<PathBuf, String> {
 enum DesktopAction {
     Snapshot,
     CloseWindow,
+    MonitorFocus {
+        monitor: Value,
+    },
     ShareUser {
         enabled: bool,
     },
@@ -174,6 +182,31 @@ extern "C" fn receive_event(context: *const std::ffi::c_void, bytes: *const u8, 
     if let Ok(event) =
         serde_json::from_slice::<NativeEvent>(unsafe { std::slice::from_raw_parts(bytes, size) })
     {
+        if event.kind == "state" {
+            let active = event.value["process"] == "Started";
+            handle
+                .state::<Controller>()
+                .monitor_active
+                .store(active, Ordering::Release);
+        }
+        if event.kind == "screenFeedback" {
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                if let Err(error) = display_feedback(&app, event.value) {
+                    eprintln!("Aviso visual: {error}");
+                }
+            });
+            return;
+        }
+        if event.kind == "screenSelector" {
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                if let Err(error) = display_selector(&app, event.value) {
+                    eprintln!("Seletor: {error}");
+                }
+            });
+            return;
+        }
         if event.kind == "window" {
             if let Some(window) = handle.get_webview_window("main") {
                 match event.value.as_str() {
@@ -384,6 +417,190 @@ fn export_config(directory: &std::path::Path, content: &str) -> std::io::Result<
 }
 
 #[tauri::command]
+fn selector_state(controller: State<Controller>) -> Value {
+    controller.selector.lock().unwrap().clone()
+}
+
+#[cfg(native_session)]
+fn pointer_target(app: &AppHandle) -> Option<(tauri::Monitor, Option<(f64, f64)>)> {
+    // Wayland does not expose global cursor coordinates to ordinary windows.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var("GDK_BACKEND").as_deref() != Ok("x11")
+    {
+        let mut monitors = app.available_monitors().ok()?;
+        return if monitors.len() == 1 {
+            monitors.pop().map(|m| (m, None))
+        } else {
+            None
+        };
+    }
+    #[cfg(target_os = "macos")]
+    let point = {
+        use core_graphics::{
+            event::CGEvent,
+            event_source::{CGEventSource, CGEventSourceStateID},
+        };
+        let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
+        CGEvent::new(source).ok()?.location()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let point = app.cursor_position().ok()?;
+    let monitor = app.monitor_from_point(point.x, point.y).ok().flatten()?;
+    #[cfg(target_os = "macos")]
+    let cursor = (point.x, point.y);
+    #[cfg(not(target_os = "macos"))]
+    let cursor = (
+        point.x / monitor.scale_factor(),
+        point.y / monitor.scale_factor(),
+    );
+    Some((monitor, Some(cursor)))
+}
+
+#[cfg(native_session)]
+fn display_selector(app: &AppHandle, state: Value) -> tauri::Result<()> {
+    *app.state::<Controller>().selector.lock().unwrap() = state.clone();
+    let Some(window) = app.get_webview_window("selector") else {
+        return Ok(());
+    };
+    if state["visible"] != true {
+        return window.hide();
+    }
+    let Some((monitor, _)) = pointer_target(app) else {
+        return window.hide();
+    };
+    #[cfg(target_os = "macos")]
+    {
+        window.set_position(monitor.position().to_logical::<f64>(monitor.scale_factor()))?;
+        window.set_size(monitor.size().to_logical::<f64>(monitor.scale_factor()))?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        window.set_position(*monitor.position())?;
+        window.set_size(*monitor.size())?;
+    }
+    show_passive(&window)?;
+    window.emit("selector-update", state)
+}
+
+#[cfg(native_session)]
+fn show_passive(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.set_ignore_cursor_events(true)?;
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+        // Tauri owns this live window. Both overlays are shown on the AppKit main thread.
+        let native = unsafe { &*window.ns_window()?.cast::<NSWindow>() };
+        native.setCollectionBehavior(
+            native.collectionBehavior() | NSWindowCollectionBehavior::FullScreenAuxiliary,
+        );
+        native.orderFrontRegardless();
+    }
+    #[cfg(not(target_os = "macos"))]
+    window.show()?;
+    Ok(())
+}
+
+#[tauri::command]
+fn feedback_state(controller: State<Controller>) -> Value {
+    controller.feedback.lock().unwrap().clone()
+}
+
+#[cfg(native_session)]
+fn display_feedback(app: &AppHandle, state: Value) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("feedback") else {
+        return Ok(());
+    };
+    let Some((monitor, cursor)) = pointer_target(app) else {
+        return window.hide();
+    };
+    let scale = monitor.scale_factor();
+    let origin = monitor.position().to_logical::<f64>(scale);
+    let size = monitor.size().to_logical::<f64>(scale);
+    let edge = state["edge"].as_str();
+    let (width, height, millis) = match (state["kind"].as_str(), edge) {
+        (Some("lock"), _) if state["locked"].is_boolean() => (240.0, 64.0, 1600),
+        (Some("crossing"), Some("left" | "right" | "top" | "bottom")) => (136.0, 136.0, 420),
+        _ => return Ok(()),
+    };
+    let (cx, cy) = cursor.unwrap_or((origin.x + size.width / 2.0, origin.y + size.height / 2.0));
+    let max_x = origin.x + (size.width - width).max(0.0);
+    let max_y = origin.y + (size.height - height).max(0.0);
+    let px = (cx - width / 2.0).clamp(origin.x, max_x);
+    let py = (cy - height / 2.0).clamp(origin.y, max_y);
+    let (x, y) = match (state["kind"].as_str(), edge) {
+        (Some("crossing"), Some("left")) => (origin.x, py),
+        (Some("crossing"), Some("right")) => (max_x, py),
+        (Some("crossing"), Some("top")) => (px, origin.y),
+        (Some("crossing"), Some("bottom")) => (px, max_y),
+        _ => (origin.x + (size.width - width) / 2.0, origin.y + 40.0),
+    };
+    let pos = tauri::LogicalPosition::new(x, y);
+    let dim = tauri::LogicalSize::new(width, height);
+    #[cfg(target_os = "macos")]
+    {
+        window.set_size(dim)?;
+        window.set_position(pos)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        window.set_position(pos.to_physical::<i32>(scale))?;
+        window.set_size(dim.to_physical::<u32>(scale))?;
+    }
+    let controller = app.state::<Controller>();
+    *controller.feedback.lock().unwrap() = state.clone();
+    *controller.feedback_deadline.lock().unwrap() =
+        Some(std::time::Instant::now() + std::time::Duration::from_millis(millis));
+    window.emit("feedback-update", state)?;
+    show_passive(&window)
+}
+
+#[cfg(native_session)]
+fn watch_monitor(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut last = Value::Null;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let controller = app.state::<Controller>();
+            if controller.quitting.load(Ordering::Acquire) {
+                break;
+            }
+            let mut deadline = controller.feedback_deadline.lock().unwrap();
+            if deadline.is_some_and(|end| end <= std::time::Instant::now()) {
+                *deadline = None;
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let state = handle.state::<Controller>();
+                    if state.feedback_deadline.lock().unwrap().is_none() {
+                        *state.feedback.lock().unwrap() = Value::Null;
+                        if let Some(window) = handle.get_webview_window("feedback") {
+                            let _ = window.hide();
+                        }
+                    }
+                });
+            }
+            drop(deadline);
+            if !controller.monitor_active.load(Ordering::Acquire) {
+                last = Value::Null;
+                continue;
+            }
+            let monitor = pointer_target(&app).map(|(m, _)| serde_json::json!({
+                "name": m.name(), "x": m.position().x, "y": m.position().y,
+                "width": m.size().width, "height": m.size().height, "scale": m.scale_factor()
+            })).unwrap_or_else(|| serde_json::json!({}));
+            if last != monitor
+                && submit(&DesktopAction::MonitorFocus {
+                    monitor: monitor.clone(),
+                })
+                .is_ok()
+            {
+                last = monitor;
+            }
+        }
+    });
+}
+
+#[tauri::command]
 async fn open_activity(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("activity") {
         return window.set_focus().map_err(|e| e.to_string());
@@ -445,7 +662,10 @@ fn main() {
         .manage(Controller::default())
         .setup(|app| {
             #[cfg(native_session)]
-            start_session(app.handle().clone())?;
+            {
+                start_session(app.handle().clone())?;
+                watch_monitor(app.handle().clone());
+            }
             if let Err(error) = install_tray(app.handle()) {
                 eprintln!("Bandeja indisponível: {error}");
             }
@@ -470,6 +690,8 @@ fn main() {
             control,
             discover,
             open_activity,
+            selector_state,
+            feedback_state,
             help_topic
         ])
         .build(tauri::generate_context!())

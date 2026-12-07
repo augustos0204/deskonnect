@@ -1,6 +1,6 @@
 {
   "identifier": "main",
   "description": "Deskflow local desktop controls",
-  "windows": ["main"],
+  "windows": ["main", "selector", "feedback"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

@@ -176,8 +176,22 @@ QTextStream &operator<<(QTextStream &outStream, const ServerConfig &config)
 
   outStream << "section: options" << Qt::endl;
 
-  for (const Hotkey &hotkey : config.hotkeys())
-    outStream << hotkey;
+  auto keys = ServerConfig::navigationKeys();
+  for (auto &key : keys) key.replace("Meta", "Super");
+  outStream << "\tkeystroke(" << keys[0] << ") = switchToNextScreen()\n"
+            << "\tkeystroke(" << keys[1] << ") = lockCursorToScreen(toggle)\n"
+            << "\tkeystroke(" << keys[2] << ") = chooseScreen()\n";
+  const auto signature = [](QString key) {
+    auto parts = key.replace("Meta", "Super").toLower().split('+');
+    parts.sort();
+    return parts.join('+');
+  };
+  QSet<QString> managed;
+  for (const auto &key : keys) managed.insert(signature(key));
+  for (const Hotkey &hotkey : config.hotkeys()) {
+    // Retain legacy rules in the profile; the three managed bindings take precedence.
+    if (!managed.contains(signature(hotkey.keySequence().toString()))) outStream << hotkey;
+  }
 
   outStream << "end" << Qt::endl << Qt::endl;
 
@@ -323,6 +337,12 @@ QString ServerConfig::changeComputer(const QString &name, const QString &replace
       if (removedTarget && action.haveComputers() && action.typeComputerNames().isEmpty()) hk.removeActionAt(a);
     }
     if (hk.actions().isEmpty()) m_Hotkeys.removeAt(h);
+  }
+  auto numbers = Settings::value("navigation/numbers").toMap();
+  if (numbers.contains(name)) {
+    const auto number = numbers.take(name);
+    if (!remove) numbers.insert(replacement, number);
+    Settings::setValue("navigation/numbers", numbers);
   }
   auto &ini = settings().get();
   const auto oldGroup = QStringLiteral("computer_") + name;

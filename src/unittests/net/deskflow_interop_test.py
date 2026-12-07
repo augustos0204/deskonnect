@@ -32,10 +32,15 @@ def wait_for(process, log, message):
 
 
 @contextlib.contextmanager
-def run(core, mode, profile, env):
+def run(core, mode, profile, env, navigation=False):
     log = profile.with_suffix(".log")
     # Both endpoints simulate separate machines inside one IPC namespace.
-    args = ["xvfb-run", "-a", str(core), mode, "--new-instance", "--settings", str(profile)]
+    args = ["xvfb-run", "-a"]
+    if navigation and mode == "server":
+        # Capture only this fixture's DISPLAY and cookie. Never drive the host desktop.
+        args.extend(["sh", "-c", 'printf "%s\\n" "$DISPLAY" "$XAUTHORITY" > "$1"; shift; exec "$@"',
+                     "test-display", str(profile.with_suffix(".display"))])
+    args.extend([str(core), mode, "--new-instance", "--settings", str(profile)])
     with log.open("w") as output:
         process = subprocess.Popen(args, stdout=output, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         try:
@@ -88,6 +93,114 @@ def check_live_move(root, layout, port):
     assert established_connection(port) == connection, "The server replaced the client's TCP connection"
 
 
+def check_navigation(root, server_profile):
+    display, cookie = server_profile.with_suffix(".display").read_text().splitlines()
+    env = dict(os.environ, DISPLAY=display, XAUTHORITY=cookie)
+    def key(*args):
+        subprocess.run(["xdotool", *args], env=env, check=True, timeout=5)
+
+    with socket.socket(socket.AF_UNIX) as control:
+        control.settimeout(5)
+        control.connect(str(root / "deskonnect-core"))
+        with control.makefile("rb") as replies:
+            def event(kind):
+                for line in replies:
+                    name, _, payload = line.strip().partition(b"=")
+                    if name == kind:
+                        return json.loads(base64.urlsafe_b64decode(payload + b"==="))
+                raise AssertionError(f"Missing event {kind!r}")
+
+            key("key", "ctrl+alt+Up")
+            focus = event(b"deskFocus")
+            assert focus["locked"] and focus["computer"] == "TestServer", focus
+            numbers = focus["numbers"]
+            key("mousemove", "1279", "500")
+            key("key", "ctrl+alt+Right")
+            focus = event(b"deskFocus")
+            assert focus["computer"] == "TestClient" and focus["locked"], focus
+            key("key", "ctrl+alt+Right")
+            assert event(b"deskFocus")["computer"] == "TestServer"
+            key("keydown", "Control_L", "keydown", "Super_L")
+            state = event(b"screenSelector")
+            assert state["visible"] and state["selected"] == "TestServer", state
+            key("key", "Right")
+            assert event(b"screenSelector")["selected"] == "TestClient"
+            key("keyup", "Control_L", "keyup", "Super_L")
+            assert not event(b"screenSelector")["visible"]
+            assert event(b"deskFocus")["computer"] == "TestClient"
+            key("key", "ctrl+alt+Right")
+            assert event(b"deskFocus")["computer"] == "TestServer"
+            key("keydown", "Control_L", "keydown", "Super_L")
+            assert event(b"screenSelector")["visible"]
+            key("key", "Right")
+            assert event(b"screenSelector")["selected"] == "TestClient"
+            key("key", "Escape")
+            assert not event(b"screenSelector")["visible"]
+            key("keyup", "Super_L", "keyup", "Control_L")
+            key("keydown", "Control_L", "keydown", "Super_L")
+            assert event(b"screenSelector")["selected"] == "TestServer"
+            key("key", str(numbers["TestClient"]))
+            assert not event(b"screenSelector")["visible"]
+            assert event(b"deskFocus")["computer"] == "TestClient"
+            key("keyup", "Super_L", "keyup", "Control_L")
+
+
+def check_remote_selector(root, server_profile, client_dir):
+    display, cookie = server_profile.with_suffix(".display").read_text().splitlines()
+    env = dict(os.environ, DISPLAY=display, XAUTHORITY=cookie)
+    def send(sock, name, value):
+        encoded = base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=")
+        sock.sendall(name + b"=" + encoded + b"\n")
+
+    def read(lines, kind):
+        for line in lines:
+            name, _, payload = line.strip().partition(b"=")
+            if name == kind:
+                return json.loads(base64.urlsafe_b64decode(payload + b"==="))
+        raise AssertionError(f"Missing event {kind!r}")
+
+    with socket.socket(socket.AF_UNIX) as server, socket.socket(socket.AF_UNIX) as client:
+        server.settimeout(8)
+        client.settimeout(8)
+        server.connect(str(root / "deskonnect-core"))
+        client.connect(str(client_dir / "deskonnect-core"))
+        with server.makefile("rb") as local, client.makefile("rb") as remote:
+            monitor = {"name":"Left","x":-1920,"y":0,"width":1920,"height":1080,"scale":1}
+            send(server, b"layoutPublish", {"machineDetails":True})
+            send(client, b"layoutIdentity", {"selector":True,"feedback":True,"product":"deskonnect","monitor":monitor})
+            details = read(local, b"layoutDetails")
+            assert details["peer"] == "TestClient" and details["monitor"] == monitor, details
+            subprocess.run(["xdotool","key","ctrl+alt+Right"], env=env, check=True)
+            assert read(local, b"deskFocus")["computer"] == "TestClient"
+            for locked in (True, False):
+                subprocess.run(["xdotool","key","ctrl+alt+Up"], env=env, check=True)
+                assert read(remote, b"screenFeedback") == {"kind":"lock","locked":locked}
+                focus = read(local, b"deskFocus")
+                assert focus["computer"] == "TestClient" and focus["locked"] == locked
+            subprocess.run(["xdotool","keydown","Control_L","keydown","Super_L"], env=env, check=True)
+            state = read(remote, b"screenSelector")
+            assert state["visible"] and state["selected"] == "TestClient", state
+            subprocess.run(["xdotool","key","Left","keyup","Super_L","keyup","Control_L"], env=env, check=True)
+            assert read(remote, b"screenSelector")["selected"] == "TestServer"
+            assert not read(remote, b"screenSelector")["visible"]
+            assert read(local, b"deskFocus")["computer"] == "TestServer"
+            # The live layout move above placed the peer below the server.
+            width, height = map(int, subprocess.check_output(["xdotool","getdisplaygeometry"], env=env).split())
+            subprocess.run(["xdotool","mousemove",str(width//2),str(height-8)], env=env, check=True)
+            # XWarpPointer alone may not generate XI_RawMotion; use the virtual XTEST device.
+            subprocess.run([sys.executable, "-c", """
+import ctypes
+x11 = ctypes.CDLL("libX11.so.6")
+xtest = ctypes.CDLL("libXtst.so.6")
+x11.XOpenDisplay.restype = ctypes.c_void_p
+display = ctypes.c_void_p(x11.XOpenDisplay(None))
+assert display and xtest.XTestFakeRelativeMotionEvent(display, 0, 20, 0)
+x11.XSync(display, 0)
+x11.XCloseDisplay(display)
+"""], env=env, check=True)
+            assert read(remote, b"screenFeedback") == {"kind":"crossing","edge":"top"}
+
+
 def tls_identity(directory, name):
     cert = directory / "cert.pem"
     key = directory / "key.pem"
@@ -100,7 +213,7 @@ def tls_identity(directory, name):
     return identity, hashlib.sha256(der).hexdigest().upper()
 
 
-def connect(server, client, protocol, tls=False):
+def connect(server, client, protocol, tls=False, navigation=False):
     with tempfile.TemporaryDirectory(prefix="deskonnect-interop-") as directory:
         root = Path(directory)
         env = dict(os.environ, XDG_CONFIG_HOME=directory, XDG_STATE_HOME=directory, TMPDIR=directory,
@@ -116,6 +229,12 @@ def connect(server, client, protocol, tls=False):
             "section: links\n  TestServer:\n    right = TestClient\n"
             "  TestClient:\n    left = TestServer\nend\n"
         )
+        if server.name == "deskonnect-core":
+            with layout.open("a") as output:
+                output.write("section: options\n"
+                             "  keystroke(Control+Alt+Right) = switchToNextScreen()\n"
+                             "  keystroke(Control+Alt+Up) = lockCursorToScreen(toggle)\n"
+                             "  keystroke(Control+Super) = chooseScreen()\nend\n")
         server_dir, client_dir = root / "server", root / "client"
         for directory in (server_dir, client_dir):
             (directory / "tls").mkdir(parents=True)
@@ -137,9 +256,10 @@ def connect(server, client, protocol, tls=False):
         client_profile = client_dir / "client.ini"
         client_profile.write_text(f"[core]\ncomputerName=TestClient\n{client_settings}[client]\nremoteHost=127.0.0.1\n")
 
-        with run(server, "server", server_profile, env) as (server_process, server_log):
+        with run(server, "server", server_profile, env, navigation) as (server_process, server_log):
             wait_for(server_process, server_log, "started server, waiting for clients")
-            with run(client, "client", client_profile, env) as (client_process, client_log):
+            client_env = dict(env, TMPDIR=str(client_dir)) if server == client else env
+            with run(client, "client", client_profile, client_env) as (client_process, client_log):
                 wait_for(client_process, client_log, "connected to server")
                 wait_for(server_process, server_log, 'client "TestClient" has connected')
                 if tls:
@@ -147,12 +267,21 @@ def connect(server, client, protocol, tls=False):
                     wait_for(client_process, client_log, server_fp)
                 if server.name == "deskonnect-core":
                     check_live_move(root, layout, port)
+                if navigation and server == client:
+                    check_remote_selector(root, server_profile, client_dir)
+                elif navigation:
+                    check_navigation(root, server_profile)
         print(f"{client.name} -> {server.name} ({protocol}, TLS={tls})")
 
 
 if __name__ == "__main__":
     assert shutil.which("xvfb-run"), "Install Xvfb and xauth on the test host"
-    fork, upstream = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+    fork, upstream = (Path(arg).resolve(strict=True) for arg in sys.argv[1:3])
+    if sys.argv[3:] == ["--navigation"]:
+        assert shutil.which("xdotool"), "Install xdotool to drive the isolated Xvfb display"
+        connect(fork, upstream, "synergy", navigation=True)
+        connect(fork, fork, "synergy", navigation=True)
+        sys.exit(0)
     assert fork.name == "deskonnect-core" and upstream.name == "deskflow-core"
     for family in ("barrier", "synergy"):
         for tls in (False, True):

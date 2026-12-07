@@ -62,6 +62,12 @@ bool readAction(const QJsonObject &data, const QSet<QString> &screens, Action &a
 }
 }
 
+QStringList ServerConfig::navigationKeys()
+{
+  const auto keys = Settings::value("navigation/keys").toStringList();
+  return keys.size() == 3 ? keys : QStringList{"Control+Alt+Right", "Control+Alt+Up", "Control+Meta"};
+}
+
 QJsonObject ServerConfig::editorOptions() const
 {
   QJsonObject options, aliases, corners, keyboards;
@@ -82,7 +88,7 @@ QJsonObject ServerConfig::editorOptions() const
   }
   QJsonArray shortcuts;
   for (const auto &hk : m_Hotkeys) shortcuts.append(shortcutData(hk));
-  return {{"options", options}, {"aliases", aliases}, {"corners", corners}, {"keyboards", keyboards}, {"shortcuts", shortcuts}};
+  return {{"options", options}, {"aliases", aliases}, {"corners", corners}, {"keyboards", keyboards}, {"shortcuts", shortcuts}, {"navigationKeys", QJsonArray::fromStringList(navigationKeys())}};
 }
 
 QString ServerConfig::applyEditorOptions(const QJsonObject &data)
@@ -146,6 +152,41 @@ QString ServerConfig::applyEditorOptions(const QJsonObject &data)
         !std::all_of(fixes.begin(), fixes.end(), [](const QJsonValue &v) { return v.isBool(); }))
       return QObject::tr("Modificador ou opção de compatibilidade inválida.");
   }
+  QStringList bindings;
+  const auto navigation = data.value("navigationKeys").toArray();
+  if (navigation.size() != 3) return QObject::tr("Informe as três combinações.");
+  QStringList selectorModifiers;
+  for (const auto &item : navigation) {
+    auto parts = item.toString().trimmed().split('+');
+    QStringList modifiers;
+    const QStringList order{"Control","Alt","Shift","Meta"};
+    while (!parts.isEmpty()) {
+      auto token = parts.front().trimmed();
+      if (token.compare("Ctrl", Qt::CaseInsensitive) == 0) token = "Control";
+      const auto it = std::find_if(order.begin(), order.end(), [&](const auto &m){ return !m.compare(token, Qt::CaseInsensitive); });
+      if (it == order.end()) break;
+      if (modifiers.contains(*it)) return QObject::tr("Modificador repetido.");
+      modifiers.append(*it);
+      parts.pop_front();
+    }
+    QStringList normalized;
+    for (const auto &m : order) if (modifiers.contains(m)) normalized.append(m);
+    if (bindings.size() == 2) selectorModifiers = normalized;
+    if (parts.size() == 1) {
+      const auto key = KeySequence::fromEditorText(parts.front());
+      if (!key.valid() || key.isMouseButton()) return QObject::tr("Tecla inválida.");
+      normalized.append(key.toString());
+    } else if (!parts.isEmpty() || bindings.size() != 2 || modifiers.size() < 2)
+      return QObject::tr("Combinação de teclas inválida.");
+    if (modifiers.isEmpty() || bindings.contains(normalized.join('+')))
+      return QObject::tr("Use um modificador e uma combinação diferente para cada atalho.");
+    bindings.append(normalized.join('+'));
+  }
+  const QStringList selectorKeys{"Left","Right","Up","Down","Escape","1","2","3","4","5","6","7","8","9"};
+  for (const auto &key : selectorKeys) {
+    if (bindings.contains(selectorModifiers.join('+') + '+' + key, Qt::CaseInsensitive))
+      return QObject::tr("Esta combinação já é usada para navegar dentro do seletor.");
+  }
   HotkeyList updated;
   QSet<QString> triggers;
   if (!shortcuts.isArray()) return QObject::tr("Lista de atalhos inválida.");
@@ -202,6 +243,7 @@ QString ServerConfig::applyEditorOptions(const QJsonObject &data)
     const auto blocked = corner.value("blocked").toArray();
     for (int i = 0; i < 4; ++i) pc.setSwitchCorner(static_cast<SwitchCorner>(i), blocked.at(i).toBool());
   }
+  Settings::setValue("navigation/keys", bindings);
   m_Hotkeys = updated;
   commit();
   Settings::save(false);

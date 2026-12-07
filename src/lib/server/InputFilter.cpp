@@ -359,6 +359,14 @@ void InputFilter::SwitchToNextComputerAction::perform(const Event &event)
   );
 }
 
+void InputFilter::SelectorAction::perform(const Event &event)
+{
+  const auto type = event.getType() == EventTypes::PrimaryComputerHotkeyDown
+      ? EventTypes::ServerSelectorPress : EventTypes::ServerSelectorRelease;
+  auto *info = IPlatformComputer::KeyInfo::alloc(kKeyNone, m_mask, 0, 0);
+  m_events->addEvent(Event(type, event.getTarget(), info, Event::EventFlags::DeliverImmediately));
+}
+
 InputFilter::KeyboardBroadcastAction::KeyboardBroadcastAction(IEventQueue *events, Mode mode)
     : m_mode(mode),
       m_events(events)
@@ -682,6 +690,9 @@ bool InputFilter::Rule::handleEvent(const Event &event)
     break;
 
   case Deactivate:
+    for (auto *action : m_activateActions) {
+      if (auto *selector = dynamic_cast<SelectorAction *>(action)) selector->perform(event);
+    }
     actions = &m_deactivateActions;
     LOG_VERBOSE("deactivate actions");
     break;

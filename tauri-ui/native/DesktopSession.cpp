@@ -254,8 +254,9 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   const auto localUser = qEnvironmentVariable(deskflow::platform::isWindows() ? "USERNAME" : "USER");
   const auto &shareKey = Settings::Gui::ShareLayoutUser;
   bool shareUser = Settings::value(shareKey).toBool();
+  QJsonObject localMonitor, deskFocus;
   auto localIdentity = [&] {
-    return QJsonObject{{"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
+    return QJsonObject{{"feedback", true}, {"selector", true}, {"monitor", localMonitor}, {"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
                        {"user", shareUser ? localUser : QString()}};
   };
   QTimer reloadRetry;
@@ -294,8 +295,13 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     }
     auto machines = identities;
     machines.insert(localName, localIdentity());
+    auto focus = server ? deskFocus : remoteMap.value("focus").toObject();
+    if (server) {
+      const auto name = focus.value("computer").toString();
+      focus.insert("monitor", machines.value(name).toObject().value("monitor").toObject());
+    }
     const QJsonObject bounds{{"columns", config.columns()}, {"rows", config.rows()}};
-    QJsonObject map{{"machines", machines}, {"since", connectedSince}, {"startedAt", startedAt},
+    QJsonObject map{{"focus", focus}, {"machines", machines}, {"since", connectedSince}, {"startedAt", startedAt},
                     {"bounds", bounds}, {"machineDetails", true}, {"revision", revision}, {"screens", screens}, {"external", config.useExternalConfig()},
                     {"clients", QJsonArray::fromStringList(connectedClients)}, {"receipts", receipts}, {"managers", managers}};
     if (server && core.isStarted()) {
@@ -309,7 +315,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
         {"mode", core.mode() == Settings::CoreMode::Server ? "server" : "client"},
         {"clientOptions", clientOptions(false)}, {"clientDefaults", clientOptions(true)}, {"writable", Settings::isWritable()},
         {"missingLayouts", missingLayouts}, {"daemonOffline", daemonOffline}, {"hasHistory", !Settings::value(Settings::Client::RecentRemoteHosts).toStringList().isEmpty()}, {"invitation", invitation}, {"fingerprint", QString::fromLatin1(fingerprint.toHex(':').toUpper())},
-        {"machines", machines}, {"serverProduct", serverProduct}, {"since", connectedSince}, {"startedAt", startedAt}, {"bounds", bounds},
+        {"focus", focus}, {"machines", machines}, {"serverProduct", serverProduct}, {"since", connectedSince}, {"startedAt", startedAt}, {"bounds", bounds},
         {"localConnectedAt", localConnectedAt}, {"localUser", localUser}, {"shareUser", shareUser}, {"name", localName}, {"remoteMap", remoteMap}, {"revision", revision}, {"pendingManager", pendingManager}, {"managers", managers},
         {"screens", screens}, {"externalConfig", config.useExternalConfig()},
         {"clients", core.isStarted() ? QJsonArray::fromStringList(connectedClients) : QJsonArray{}},
@@ -418,6 +424,9 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       Settings::setValue(Settings::Gui::AutoStartCore, true);
     }
     if (state == ProcessState::Stopped) {
+      deskFocus = {};
+      localMonitor = {};
+      sendEvent("screenSelector", QJsonObject{});
       startedAt = 0;
       serverProduct.clear();
       identities = {};
@@ -452,6 +461,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, [&](auto state) {
     if (state != deskflow::core::ConnectionState::Connected) {
       remoteMap = {};
+      sendEvent("screenSelector", QJsonObject{});
       serverProduct.clear();
       localConnectedAt = 0;
     } else if (!localConnectedAt) {
@@ -481,6 +491,15 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       return;
     }
     auto data = deskonnect::layout::decode(wire);
+    if (command == "deskFocus" && core.mode() == Settings::CoreMode::Server) {
+      deskFocus = data;
+      publish();
+      return;
+    }
+    if (command == "screenSelector" || command == "screenFeedback") {
+      sendEvent(command == "screenSelector" ? "screenSelector" : "screenFeedback", data);
+      return;
+    }
     if (command == "remoteLayout" && core.mode() == Settings::CoreMode::Client &&
         core.connectionState() == deskflow::core::ConnectionState::Connected) {
       remoteMap = data;
@@ -592,6 +611,10 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
           core.restart();
         } else sendEvent("error", QObject::tr("Não foi possível adicionar este computador à mesa atual."));
       }
+    } else if (action == "monitorFocus") {
+      localMonitor = request.value("monitor").toObject();
+      core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
+      publish();
     } else if (action == "shareUser") {
       shareUser = request.value("enabled").toBool();
       Settings::setValue(shareKey, shareUser);

@@ -637,6 +637,7 @@ void MSWindowsComputer::unregisterHotKey(uint32_t id)
   }
 
   // discard hot key from map and record old id for reuse
+  if (id == m_heldModifierHotKey) m_heldModifierHotKey = 0;
   m_hotKeyToIDMap.erase(i->second);
   m_hotKeys.erase(i);
   m_oldHotKeyIDs.push_back(id);
@@ -1161,6 +1162,14 @@ bool MSWindowsComputer::onHotKey(WPARAM wParam, LPARAM lParam)
     modifiers |= MOD_WIN;
   }
 
+  if (virtKey == 0 && (lParam & 0x80000000u) != 0u) {
+    if (m_heldModifierHotKey && (modifiers & m_heldModifierMask) != m_heldModifierMask) {
+      m_events->addEvent(Event(EventTypes::PrimaryComputerHotkeyUp, getEventTarget(),
+                               HotKeyInfo::alloc(m_heldModifierHotKey)));
+      m_heldModifierHotKey = 0;
+    }
+    return false; // Also release any modifier already forwarded to the client.
+  }
   // find the hot key id
   HotKeyToIDMap::const_iterator i = m_hotKeyToIDMap.find(HotKeyItem(virtKey, modifiers));
   if (i == m_hotKeyToIDMap.end()) {
@@ -1175,6 +1184,10 @@ bool MSWindowsComputer::onHotKey(WPARAM wParam, LPARAM lParam)
       return true;
     }
     type = EventTypes::PrimaryComputerHotkeyDown;
+    if (virtKey == 0) {
+      m_heldModifierHotKey = i->second;
+      m_heldModifierMask = modifiers;
+    }
   } else {
     type = EventTypes::PrimaryComputerHotkeyUp;
   }

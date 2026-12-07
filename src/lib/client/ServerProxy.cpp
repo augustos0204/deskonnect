@@ -226,7 +226,16 @@ ServerProxy::ConnectionResult ServerProxy::parseMessage(const uint8_t *code)
     std::string payload;
     if (!ProtocolUtil::readBoundedString(m_stream, payload, deskonnect::layout::maxPayload))
       return ConnectionResult::Unknown;
-    m_peerWantsIdentity = deskonnect::layout::decode(QString::fromStdString(payload)).value("machineDetails").toBool();
+    const auto map = deskonnect::layout::decode(QString::fromStdString(payload));
+    if (map.value("feedback").isObject()) {
+      ipcSendToClient("screenFeedback", deskonnect::layout::encode(map.value("feedback").toObject()));
+      return ConnectionResult::Okay;
+    }
+    if (map.value("selector").isObject()) {
+      ipcSendToClient("screenSelector", deskonnect::layout::encode(map.value("selector").toObject()));
+      return ConnectionResult::Okay;
+    }
+    m_peerWantsIdentity = map.value("machineDetails").toBool();
     ipcSendToClient("remoteLayout", QString::fromStdString(payload));
     return ConnectionResult::Okay;
   }

@@ -18,6 +18,7 @@
 #include "server/Config.h"
 
 #include <climits>
+#include <QJsonObject>
 #include <map>
 #include <set>
 #include <vector>
@@ -223,7 +224,7 @@ private:
   int32_t getJumpZoneSize(const BaseClientProxy *) const;
 
   // change the active m_computer
-  void switchComputer(BaseClientProxy *, int32_t x, int32_t y, bool forScreenSaver);
+  void switchComputer(BaseClientProxy *, int32_t x, int32_t y, bool forScreenSaver, Direction crossing = Direction::NoDirection);
 
   // jump to computer
   void jumpToComputer(BaseClientProxy *);
@@ -411,6 +412,17 @@ private:
   using ClientList = std::map<std::string, BaseClientProxy *>;
   using ClientSet = std::set<BaseClientProxy *>;
   ClientList m_clients;
+  EventQueueTimer *m_selectorTimer = nullptr;
+  std::string m_selectedComputer;
+  std::map<uint32_t, KeyID> m_selectorKeys;
+  QVariantMap m_screenNumbers;
+  std::vector<std::string> navigationOrder() const;
+  void armSelector(KeyModifierMask mask);
+  void finishSelector(bool commit);
+  void navigateSelector(KeyID key);
+  void publishSelector(bool visible);
+  void publishFeedback(const QJsonObject &state);
+  void publishFocus() const;
   ClientSet m_clientSet;
 
   // all old connections that we're waiting to hangup

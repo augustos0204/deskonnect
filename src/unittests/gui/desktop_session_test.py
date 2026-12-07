@@ -117,6 +117,8 @@ with tempfile.TemporaryDirectory() as directory:
             send({"action":"saveDiagnostics","original":diagnostic,"options":dict(diagnostic,file="")})
             assert "arquivo" in read_event("diagnosticError")
             editor = state["serverOptions"]
+            assert editor["navigationKeys"] == ["Control+Alt+Right", "Control+Alt+Up", "Control+Meta"]
+            editor["navigationKeys"][0] = "Ctrl+Shift+Right"
             editor["options"]["server/clipboardSize"] = 8
             editor["options"]["server/enableSwitchDoubleTap"] = True
             editor["aliases"]["Atlas"] = ["studio-pc"]
@@ -133,6 +135,7 @@ with tempfile.TemporaryDirectory() as directory:
             saved = read_event("state")
             assert saved["editorRevision"] != state["editorRevision"]
             expected_editor = saved["serverOptions"]
+            assert expected_editor["navigationKeys"][0] == "Control+Shift+Right"
             assert expected_editor["aliases"]["Atlas"] == ["studio-pc"]
             assert expected_editor["options"] == editor["options"]
             assert expected_editor["corners"] == editor["corners"]
@@ -144,11 +147,17 @@ with tempfile.TemporaryDirectory() as directory:
             exported = read_event("serverExport")
             assert "keystroke(Control+F2) = switchToScreen(Atlas);lockCursorToScreen(off)" in exported, exported
             assert "mousebutton(3) = ;mouseUp(2)" in exported and "keyDown(Shift+F4,Atlas)" in exported
+            assert "keystroke(Control+Super) = chooseScreen()" in exported
+            assert "keystroke(Control+Shift+Right) = switchToNextScreen()" in exported
             assert "section: links" in exported and "Atlas:" in exported
             # A stale form and an invalid later field must leave the whole profile intact.
             send(save)
             assert "mudou" in read_event("serverEditorError")
             save["revision"] = saved["editorRevision"]
+            send(dict(save, options=dict(editor, navigationKeys=["Ctrl+Alt+Up","Alt+Control+Up","Control+Meta"])))
+            assert "diferente" in read_event("serverEditorError")
+            send(dict(save, options=dict(editor, navigationKeys=["Ctrl+Meta+Right","Ctrl+Alt+Up","Control+Meta"])))
+            assert "seletor" in read_event("serverEditorError")
             editor["options"]["server/clipboardSize"] = 9
             editor["shortcuts"][0]["actions"][0]["screen"] = "unknown"
             send(save)

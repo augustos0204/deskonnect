@@ -193,6 +193,8 @@ private:
   HotKeyMap m_hotKeys;
   HotKeyIDList m_oldHotKeyIDs;
   HotKeyToIDMap m_hotKeyToIDMap;
+  std::set<uint32_t> m_modifierOnlyHotKeys;
+  uint32_t m_heldModifierHotKey = 0;
 
   // input focus stuff
   Window m_lastFocus = None;
