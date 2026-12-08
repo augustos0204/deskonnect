@@ -610,7 +610,7 @@ async fn open_activity(app: AppHandle) -> Result<(), String> {
         "activity",
         tauri::WebviewUrl::App("activity.html".into()),
     )
-    .title("Deskonnect · Atividade")
+    .title("Deskonnect")
     .inner_size(720., 440.)
     .build()
     .map(|_| ())

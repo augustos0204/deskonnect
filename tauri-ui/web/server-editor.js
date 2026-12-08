@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (() => {
+  const t = window.deskI18n.translate;
   const id = name => document.getElementById(name);
   const editor = id("serverEditor"), form = id("serverRules"), message = id("serverEditorMessage");
   let profile, draft, revision, pending = false, dirty = false;
@@ -7,7 +8,7 @@
     const wrapper = document.createElement("label");
     wrapper.textContent = label + " ";
     const input = document.createElement(choices ? "select" : "input");
-    for (const text of choices || []) input.add(new Option(text, text));
+    for (const text of choices || []) input.add(new Option(t(text), text));
     input.value = value;
     input.oninput = () => { dirty = true; change(input.value); };
     wrapper.append(input);
@@ -18,7 +19,7 @@
   function renderShortcuts() {
     const holder = id("serverShortcuts");
     holder.replaceChildren();
-    ["Próxima tela", "Travar ou liberar bordas", "Escolher tela"].forEach((label, index) => {
+    [t("Próxima tela"), t("Travar ou liberar bordas"), t("Escolher tela")].forEach((label, index) => {
       const input = field(holder, label, draft.navigationKeys[index], null, value => { draft.navigationKeys[index] = value; });
       input.required = true;
       input.spellcheck = false;
@@ -35,8 +36,8 @@
     revision = profile.editorRevision;
     draft = JSON.parse(JSON.stringify(profile.serverOptions));
     dirty = false;
-    message.textContent = profile.externalConfig ? "O servidor está usando um arquivo externo. Os campos abaixo mostram o perfil interno salvo. Para editar o arquivo ativo, abra-o no seu editor de texto." :
-      !profile.writable ? "Este perfil permite apenas leitura." : "";
+    message.textContent = profile.externalConfig ? t("O servidor está usando um arquivo externo. Os campos abaixo mostram o perfil interno salvo. Para editar o arquivo ativo, abra-o no seu editor de texto.") :
+      !profile.writable ? t("Este perfil permite apenas leitura.") : "";
     for (const input of form.querySelectorAll("[name]")) {
       const value = draft.options[input.name];
       if (input.type === "checkbox") input.checked = value;
@@ -53,9 +54,9 @@
       legend.textContent = name;
       group.append(legend);
       corners.append(group);
-      const size = field(group, "Tamanho (pixels)", corner.size, null, v => { corner.size = Number(v); });
+      const size = field(group, t("Tamanho (pixels)"), corner.size, null, v => { corner.size = Number(v); });
       Object.assign(size, {type:"number", min:0, max:999, required:true});
-      ["Superior esquerdo","Superior direito","Inferior esquerdo","Inferior direito"].forEach((label, i) => {
+      [t("Superior esquerdo"),t("Superior direito"),t("Inferior esquerdo"),t("Inferior direito")].forEach((label, i) => {
         const wrapper = document.createElement("label"), input = document.createElement("input");
         input.type = "checkbox";
         input.checked = corner.blocked[i];
@@ -74,7 +75,7 @@
       keyboards.append(group);
       keyboard.modifiers.forEach((mod, i) =>
         field(group, modifiers[i], modifiers[mod], modifiers, v => { keyboard.modifiers[i] = modifiers.indexOf(v); }));
-      const fixes = ["Caps Lock half-duplex","Num Lock half-duplex","Scroll Lock half-duplex","Compatibilidade XTest/Xinerama","Foco X11 alternativo"];
+      const fixes = ["Caps Lock half-duplex","Num Lock half-duplex","Scroll Lock half-duplex",t("Compatibilidade XTest/Xinerama"),t("Foco X11 alternativo")];
       fixes.forEach((label, i) => {
         const wrapper = document.createElement("label"), input = document.createElement("input");
         input.type = "checkbox";
@@ -122,12 +123,12 @@
       draft.options[input.name] = input.type === "checkbox" ? input.checked : input.type === "number" ? input.valueAsNumber : input.value;
     pending = true;
     access();
-    message.textContent = "Salvando…";
+    message.textContent = t("Salvando…");
     try {
       await window.__TAURI__.core.invoke("control", {request:{action:"saveServerOptions",revision,options:draft}});
     } catch (e) { window.serverEditorUI.result(false, String(e)); }
   };
-  const discard = () => !dirty || window.confirm("Descartar as alterações locais?");
+  const discard = () => !dirty || window.confirm(t("Descartar as alterações locais?"));
   id("reloadServer").onclick = () => { if (discard()) load(); };
   function leave() {
     if (editor.hidden) return true;
@@ -147,20 +148,20 @@
       access();
       if (!pending && state.editorRevision !== revision) {
         if (!dirty) load();
-        else message.textContent = "O perfil mudou. Recarregue para editar a versão atual.";
+        else message.textContent = t("O perfil mudou. Recarregue para editar a versão atual.");
       }
     },
     offline() {
       pending = false;
       profile = {...profile,writable:false};
       access();
-      message.textContent = "O controlador foi encerrado. Reabra a sessão antes de salvar.";
+      message.textContent = t("O controlador foi encerrado. Reabra a sessão antes de salvar.");
     },
     result(ok, error) {
       pending = false;
       if (ok) load();
       access();
-      message.textContent = ok ? "Configuração salva." : error;
+      message.textContent = ok ? t("Configuração salva.") : t(error);
     }
   };
 })();

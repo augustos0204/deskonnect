@@ -2,6 +2,14 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <script defer src="locales/en.js"></script>
+  <script defer src="locales/es.js"></script>
+  <script defer src="locales/it.js"></script>
+  <script defer src="locales/ja.js"></script>
+  <script defer src="locales/ko.js"></script>
+  <script defer src="locales/ru.js"></script>
+  <script defer src="locales/zh.js"></script>
+  <script defer src="i18n.js"></script>
   <title>Deskonnect</title><link rel="stylesheet" href="style.css">
   <script defer src="server-editor.js"></script>
   <script defer src="log-view.js"></script>
@@ -15,7 +23,7 @@
       <button type="button" data-page="activity">Atividade</button>
       <button type="button" data-page="preferences">Configuração</button>
     </nav>
-    <div class="local"><span>Este computador</span><strong id="device">—</strong><small id="tls"></small></div>
+    <div class="local"><span>Este computador</span><div class="device-line"><strong id="device">—</strong><span id="status" role="status" title="Abrindo controles…"><span id="statusLabel">Abrindo controles…</span></span></div><small id="tls"></small></div>
   </aside>
   <main>
     <p id="error" class="alert" role="alert" hidden></p>
@@ -73,7 +81,15 @@
       <div><button type="button" id="allowInvite"></button> <button type="button" id="denyInvite">Recusar</button></div>
     </dialog>
     <section id="session">
-      <header><h1>Minha mesa</h1><div class="actions"><button id="openConnect" class="primary" disabled>Conectar a um servidor…</button><button id="openConnections" hidden>Conexões</button></div></header>
+      <header>
+        <h1>Minha mesa</h1>
+        <div class="actions">
+          <button id="openConnect" class="primary" disabled>Conectar a um servidor…</button>
+          <button id="share" disabled>Iniciar servidor…</button>
+          <button id="openConnections" hidden>Conexões</button>
+          <button id="stop" data-action="stop" hidden>Desconectar</button>
+        </div>
+      </header>
       <div class="desk-frame">
         <div class="desk" role="region" aria-label="Mapa de computadores" tabindex="0">
           <div id="screens" class="screens"></div>
@@ -100,8 +116,6 @@
         </form>
       </section>
       </div>
-      <div class="session-line"><strong id="status" class="status" aria-live="polite">Abrindo controles…</strong>
-        <div class="actions"><button id="share" disabled>Compartilhar teclado e mouse…</button><button id="stop" data-action="stop" hidden>Desconectar</button></div></div>
       <p id="mapNote" class="empty" hidden></p>
       <p id="moveStatus" role="status"></p>
       <button type="button" id="requestManager" hidden>Solicitar permissão para organizar telas</button>
@@ -172,7 +186,7 @@
       <div class="category-content">
         <section id="category-general"><h2>Geral</h2>      <label class="privacy"><input type="checkbox" id="shareUser"> Compartilhar meu nome de usuário no mapa</label>
 <form id="application"><fieldset>
-            <label>Idioma do controlador <select name="language"></select></label>
+            <label>Idioma da interface <select name="language"></select></label>
             <label><input name="closeToTray" type="checkbox"> Recolher à bandeja ao fechar com a sessão parada</label>
             <label><input name="core/preventSleep" type="checkbox"> Impedir suspensão durante a sessão</label>
             <label><input name="core/enableEnterCommand" type="checkbox"> Executar comando ao entrar nesta tela</label>

@@ -51,8 +51,8 @@ nav button[aria-current], button[aria-pressed=true] { background: #acbfff2e; col
 .local span,.local small { font-size: 11px; color: var(--muted); }
 .local strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 main { min-height: 0; overflow: auto; padding: 30px max(20px,calc((100% - 1132px)/2)) 36px; scrollbar-color: #606d8a transparent; }
-header,.actions,.session-line,.heading-row,footer,.server-entry { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-header,.session-line,.heading-row,.server-entry { justify-content: space-between; }
+header,.actions,.heading-row,footer,.server-entry { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+header,.heading-row,.server-entry { justify-content: space-between; }
 header { margin-bottom: 16px; }
 h1,h2,h3,p { margin: 0; }
 h1 { font-size: clamp(30px,4vw,46px); letter-spacing: -.055em; line-height: 1.12; font-weight: 630; }
@@ -89,11 +89,13 @@ summary { cursor: pointer; }
 #machinePanel { position:absolute; right:10px; top:10px; z-index:2; width:min(295px,92%); max-height:calc(100% - 20px); overflow:auto; background-color:#202b43ed; padding:15px; border-radius:16px; }
 #machinePanel h2,#machineFacts dd,#inviteIdentity,#fingerprint,#helpText { overflow-wrap:anywhere; }
 #machineFacts { display:grid; grid-template-columns:auto 1fr; gap:5px 12px; margin:0 0 10px; }#machineFacts dd { margin:0; text-align:right; }
-.status { display:inline-flex; align-items:center; gap:8px; }.status::before { content:""; width:9px; height:9px; border:1px solid var(--muted); border-radius:50%; }
-.status[data-connection=Connected]::before { background:#91e5c6; border-color:#91e5c6; }
-.status[data-connection=Listening]::before { background:#b1c5ff; border-radius:2px; }
-.status:is([data-connection=Connecting],[data-connection=Starting],[data-connection=RetryPending])::before { border:2px solid #c3d3ff49; border-top-color:#dce5ff; }
-@media(prefers-reduced-motion:no-preference){.status:is([data-connection=Connecting],[data-connection=Starting],[data-connection=RetryPending])::before { animation:spin 1s linear infinite; } @keyframes spin {to{transform:rotate(360deg)}} dialog[open],#machinePanel:not([hidden]){animation:appear .15s ease-out} @keyframes appear{from{opacity:.4}to{opacity:1}}}
+.device-line { display:flex; min-width:0; align-items:center; justify-content:flex-end; gap:7px; }
+#status { position:relative; flex:0 0 10px; height:10px; border-radius:50%; background:#adb4c5; }
+#status[data-connection=Connected] { background:#91e5c6; }
+#status[data-connection=Listening] { background:#a6bfff; }
+#status:is([data-connection=Connecting],[data-connection=Starting],[data-connection=Stopping],[data-connection=RetryPending]) { background:#f4c777; }
+#statusLabel { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+@media(prefers-reduced-motion:no-preference){dialog[open],#machinePanel:not([hidden]){animation:appear .15s ease-out} @keyframes appear{from{opacity:.4}to{opacity:1}}}
 #moveStatus:not(:empty),#mapNote:not([hidden]),#requestManager:not([hidden]),#serverPanel:not([hidden]) { margin-top:10px; }
 dialog { padding:20px; width:min(490px,94vw); max-height:88dvh; border-radius:20px; color:inherit; background-color:#222b42f5; overflow:auto; }
 dialog::backdrop { background:#060b1b91; backdrop-filter:blur(4px); }
@@ -130,7 +132,7 @@ form output { display:block; margin-block:6px; }
 @media(max-width:650px) {
   .chrome {width:calc(100% - 20px); margin-top:9px; flex-wrap:wrap; padding:8px 12px; gap:6px;}
   nav {order:3;width:100%;justify-content:space-around;}nav button {padding:6px 8px;font-size:14px;}
-  .local {max-width:44%;}.local span {display:none;}
+  .local {max-width:44%;}.local > span {display:none;}
   main {padding:20px 12px 30px;}.desk {height:48dvh;min-height:230px;}
   #machinePanel {inset:auto 0 0;width:100%;max-height:87%;}
   .settings-layout,.rule-layout {grid-template-columns:1fr;}

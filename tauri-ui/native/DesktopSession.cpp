@@ -864,7 +864,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       }
       if (action == "resetProfile") {
         Settings::resetProfile();
-        I18N::restoreSystemLanguage();
+        I18N::restoreDefaultLanguage();
         profile = ServerConfig();
         shareUser = false;
         declined.clear();

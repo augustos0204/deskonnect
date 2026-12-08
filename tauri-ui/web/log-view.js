@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 function createLogView(reportError) {
+  const t = window.deskI18n.translate;
   const list = document.getElementById("logs");
   const copy = document.getElementById("copyLogs");
   const clear = document.getElementById("clearLogs");
@@ -21,13 +22,14 @@ function createLogView(reportError) {
   }
   pause.onclick = () => {
     paused = !paused;
-    pause.textContent = paused ? "Retomar" : "Pausar";
+    pause.textContent = paused ? t("Retomar") : t("Pausar");
     pause.setAttribute("aria-pressed", String(paused));
     if (!paused) redraw();
   };
+  window.addEventListener("desk-language", () => { pause.textContent = paused ? t("Retomar") : t("Pausar"); });
   copy.onclick = async () => {
     try { await navigator.clipboard.writeText([...list.children].map(row => row.textContent).join("\n")); }
-    catch { reportError("Não foi possível copiar. Selecione e copie as linhas da atividade."); }
+    catch { reportError(t("Não foi possível copiar. Selecione e copie as linhas da atividade.")); }
   };
   buttons();
   return {

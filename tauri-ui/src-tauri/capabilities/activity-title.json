@@ -1,0 +1,6 @@
+{
+  "identifier": "activity-title",
+  "description": "Localize the title of the detached activity window",
+  "windows": ["activity"],
+  "permissions": ["core:window:allow-set-title"]
+}

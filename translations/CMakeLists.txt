@@ -5,7 +5,7 @@ option(CLEAN_TRS "Clean obsolete translations from tr files" OFF)
 find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED NO_MODULE COMPONENTS LinguistTools)
 
 # Keep the upstream catalogs as inputs and build product-specific catalogs out of tree.
-set(languages es it ja zh_CN ru ko)
+set(languages es it ja zh_CN ru ko pt_BR)
 foreach(lang IN ITEMS en ${languages})
   configure_file(deskflow_${lang}.ts ${CMAKE_PROJECT_NAME}_${lang}.ts COPYONLY)
   if(NOT lang STREQUAL "en")

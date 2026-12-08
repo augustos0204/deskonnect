@@ -8,8 +8,14 @@ const {JSDOM} = require("jsdom");
 const web = name => fs.readFileSync(path.join(__dirname, "../web", name), "utf8");
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+function loadLanguages(page) {
+  for (const code of ["en","es","it","ja","ko","ru","zh"])
+    page.window.eval(web("locales/" + code + ".js"));
+  page.window.eval(web("i18n.js"));
+}
+
 async function desktop(discover) {
-  const page = new JSDOM(web("index.html"), {runScripts: "outside-only"});
+  const page = new JSDOM(web("index.html"), {runScripts: "outside-only", url:"https://deskonnect.test/"});
   const callbacks = {};
   const calls = [];
   const profile = {process:"Stopped", connection:"Disconnected", name:"Studio", mode:"client", host:"", port:24800, tls:true};
@@ -23,6 +29,8 @@ async function desktop(discover) {
   };
   page.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   page.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  page.window.localStorage.setItem("deskonnect.interfaceLanguage", "pt");
+  loadLanguages(page);
   page.window.eval(web("log-view.js"));
   page.window.eval(web("server-editor.js"));
   page.window.eval(web("app.js"));
@@ -316,6 +324,7 @@ test("a janela de atividade recebe o histórico e acompanha novas linhas e a lim
       constructor(name) { assert.equal(name, "deskonnect-activity"); channel = this; }
       postMessage(value) { assert.equal(value, "snapshot"); }
     };
+    loadLanguages(page);
     page.window.eval(web("log-view.js"));
     page.window.eval(web("activity.js"));
     const {document} = page.window;
@@ -454,6 +463,12 @@ test("mesa abre a descoberta no diálogo e usa a sessão real para exibir as con
   const {page, doc, calls, callbacks, profile} = await desktop(() => ({servers:[]}));
   t.after(() => page.window.close());
   const el = id => doc.getElementById(id);
+  const actions = el("openConnect").parentElement;
+  assert.equal(el("share").parentElement, actions);
+  assert.equal(el("share").hidden, false);
+  el("share").click();
+  assert.equal(el("connectTitle").textContent, "Iniciar servidor");
+  el("connectionDialog").close();
   el("openConnect").click();
   assert.ok(el("connectionDialog").open);
   assert.ok(calls.some(call => call.cmd === "discover"));
@@ -465,6 +480,10 @@ test("mesa abre a descoberta no diálogo e usa a sessão real para exibir as con
   assert.equal(calls.at(-1).args.request.host, "lab.local");
   callbacks["desktop-update"]({payload:{type:"state",value:{...profile,mode:"server",process:"Started",connection:"Listening",clients:["Atlas"]}}});
   assert.equal(el("connectionDialog").open, false);
+  assert.equal(el("share").hidden, true);
+  assert.equal(el("stop").parentElement, actions);
+  assert.equal(el("stop").hidden, false);
+  assert.equal(el("stop").textContent, "Parar servidor");
   el("openConnections").click();
   assert.ok(el("connections").open);
   assert.equal(el("peers").textContent,"Atlas");
@@ -492,12 +511,14 @@ test("identifica o servidor da sessão e limpa a marca ao reconectar sem identid
   const state = {...profile, mode:"client", process:"Started", connection:"Connected", host:"lab.local"};
   const update = data => callbacks["desktop-update"]({payload:{type:"state",value:data}});
   update({...state, serverProduct:"synergy"});
-  assert.equal(doc.querySelector("#status .product-icon").title, "Synergy");
+  assert.equal(doc.querySelector("#device + #status").dataset.connection, "Connected");
+  assert.equal(doc.querySelector("#status").title, "Conectado");
   assert.equal(doc.querySelector("#peers .product-icon").title, "Synergy");
   update({...state, connection:"Connecting", serverProduct:""});
-  assert.equal(doc.querySelector("#status .product-icon"), null);
+  assert.equal(doc.querySelector("#peers .product-icon"), null);
+  assert.equal(doc.querySelector("#status").dataset.connection, "Connecting");
   update(state);
-  assert.equal(doc.querySelector("#status .product-icon").dataset.product, "unknown");
+  assert.equal(doc.querySelector("#peers .product-icon").dataset.product, "unknown");
 });
 
 test("o seletor mantém a seleção mais recente se o snapshot chegar atrasado", async t => {
@@ -508,6 +529,7 @@ test("o seletor mantém a seleção mais recente se o snapshot chegar atrasado",
     core: {invoke: () => new Promise(resolve => { complete = resolve; })},
     event: {listen: async (_, callback) => { update = callback; }}
   };
+  loadLanguages(page);
   page.window.eval(web("selector.js"));
   await tick();
   update({payload:{choices:[{number:3,name:"<Studio>"}], selected:"<Studio>"}});
@@ -527,19 +549,66 @@ test("os avisos mostram o estado confirmado e a borda de entrada e descartam est
     core: {invoke: () => new Promise(resolve => { snapshot = resolve; })},
     event: {listen: async (_, callback) => { update = callback; }}
   };
+  loadLanguages(page);
   page.window.eval(web("feedback.js"));
   await tick();
   const stage = page.window.document.querySelector("main");
   update({payload:{kind:"lock", locked:true}});
   snapshot({kind:"lock", locked:false});
   await tick();
-  assert.equal(stage.textContent, "Bordas travadas");
+  assert.equal(stage.textContent, "Edges locked");
   update({payload:{kind:"lock", locked:false}});
-  assert.equal(stage.textContent, "Bordas liberadas");
+  assert.equal(stage.textContent, "Edges unlocked");
   for (const edge of ["top","right","bottom","left"]) {
     update({payload:{kind:"crossing", edge}});
     assert.equal(stage.firstElementChild.dataset.edge, edge);
   }
   update({payload:{kind:"crossing", edge:"invalid"}});
   assert.equal(stage.childElementCount, 0);
+});
+
+test("o idioma confirmado traduz a mesa e as configurações sem mudar nomes ou campos editados", async t => {
+  const {page, doc, callbacks, profile} = await desktop();
+  t.after(() => page.window.close());
+  const update = language => callbacks["desktop-update"]({payload:{type:"state", value:{
+    ...profile, name:"Atividade", application:{language}, languages:{en:"English",pt_BR:"Português (Brasil)",es:"Español"},
+    mode:"server", process:"Started", connection:"Listening", clients:["Configuração"]
+  }}});
+  const pageName = () => doc.querySelector('[data-page="session"]').textContent;
+  update("en");
+  assert.equal(pageName(), "My desk");
+  assert.equal(doc.querySelector("#status").title, "Sharing with Configuração");
+  assert.equal(doc.querySelector("#device").textContent, "Atividade");
+  assert.equal(doc.querySelector("#deskFit").getAttribute("aria-label"), "Fit all screens");
+  doc.querySelector("#profileName").value = "My desk";
+  update("es");
+  assert.equal(pageName(), "Mi escritorio");
+  assert.equal(doc.querySelector("#profileName").value, "My desk");
+  assert.equal(doc.querySelector("#status").title, "Compartiendo con Configuração");
+  update("pt_BR");
+  assert.equal(doc.documentElement.lang, "pt-BR");
+  assert.equal(pageName(), "Minha mesa");
+  assert.equal(page.window.localStorage.getItem("deskonnect.interfaceLanguage"), "pt");
+});
+
+test("todas as traduções mantêm os parâmetros e as janelas auxiliares acompanham o idioma salvo", () => {
+  for (const [file, selector, english] of [["activity.html","h1","Activity"],["selector.html","h1","Choose screen"]]) {
+    const page = new JSDOM(web(file), {runScripts:"outside-only", url:"https://deskonnect.test/"});
+    try {
+      loadLanguages(page);
+      assert.equal(page.window.document.querySelector(selector).textContent, english);
+      const catalogs = page.window.deskMessages;
+      const keys = Object.keys(catalogs.en).sort();
+      for (const [lang, catalog] of Object.entries(catalogs)) {
+        assert.deepEqual(Object.keys(catalog).sort(), keys);
+        for (const key of keys) {
+          assert.ok(catalog[key].trim(), lang + " " + key);
+          assert.deepEqual(catalog[key].match(/\{\w+\}/g) ?? [], key.match(/\{\w+\}/g) ?? []);
+        }
+      }
+      page.window.dispatchEvent(new page.window.StorageEvent("storage",{key:"deskonnect.interfaceLanguage",newValue:"zh_CN"}));
+      assert.equal(page.window.document.documentElement.lang, "zh-CN");
+      assert.equal(page.window.document.querySelector(selector).textContent, file === "activity.html" ? "活动" : "选择屏幕");
+    } finally { page.window.close(); }
+  }
 });

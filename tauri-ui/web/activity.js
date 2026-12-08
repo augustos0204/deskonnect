@@ -7,3 +7,9 @@ channel.onmessage = ({data}) => {
 };
 document.getElementById("clearLogs").onclick = () => channel.postMessage("clear");
 channel.postMessage("snapshot");
+
+function updateWindowTitle() {
+  window.__TAURI__?.window?.getCurrentWindow().setTitle(document.title).catch(console.error);
+}
+window.addEventListener("desk-language", updateWindowTitle);
+updateWindowTitle();

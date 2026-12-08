@@ -1,3 +1,4 @@
+const t = window.deskI18n.translate;
 const $ = id => document.getElementById(id);
 const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
 const listen = (name, callback) => window.__TAURI__.event.listen(name, callback);
@@ -12,15 +13,21 @@ let manual = false;
 let selectedName = "";
 let discoveryGeneration = 0;
 const errors = message => {
-  $("error").textContent = String(message ?? "");
+  $("error").textContent = t(String(message ?? ""));
   $("error").hidden = !message;
-  $("connectError").textContent = String(message ?? "");
+  $("connectError").textContent = t(String(message ?? ""));
   $("connectError").hidden = !message;
 };
 
 const processLabels = {Starting:"Iniciando", Stopping:"Parando", RetryPending:"Aguardando nova tentativa", Stopped:"Parado"};
 const connectionLabels = {Listening:"Aguardando clientes", Connected:"Conectado", Connecting:"Conectando", Disconnected:"Desconectado"};
 const systems = {windows:"Windows", macos:"macOS", linux:"Linux", freebsd:"FreeBSD", unknown:"Sistema desconhecido"};
+
+function setStatus(state, label) {
+  $("status").dataset.connection = state;
+  $("status").title = label;
+  if ($("statusLabel").textContent !== label) $("statusLabel").textContent = label;
+}
 
 function openConnection(role) {
   if (!ready || active) return;
@@ -58,8 +65,8 @@ function controls() {
   $("openConnect").disabled = $("share").disabled = !ready || submitting;
   $("share").hidden = active;
   $("openConnections").hidden = !active;
-  $("diagnostics").querySelector("button:not([type])").textContent = active ? "Aplicar e reiniciar" : "Aplicar";
-  $("connectTitle").textContent = client ? "Conectar a um servidor" : "Compartilhar teclado e mouse";
+  $("diagnostics").querySelector("button:not([type])").textContent = active ? t("Aplicar e reiniciar") : t("Aplicar");
+  $("connectTitle").textContent = client ? t("Conectar a um servidor") : t("Iniciar servidor");
   $("networkList").hidden = manual;
   $("networkTab").setAttribute("aria-pressed", String(!manual));
   $("manual").setAttribute("aria-pressed", String(manual));
@@ -73,14 +80,14 @@ function controls() {
   $("destination").hidden = !client || !host || (manual && !active);
   $("destination").textContent = selectedName || host;
   if (client && active && lastProfile?.connection === "Connected")
-    $("destination").textContent = "Conectado a " + (selectedName || host);
+    $("destination").textContent = t("Conectado a {name}", {name:selectedName || host});
   const connecting = client && active && lastProfile?.connection !== "Connected";
-  $("stop").textContent = client ? (connecting ? "Cancelar tentativa" : "Desconectar") : "Parar servidor";
+  $("stop").textContent = client ? (connecting ? t("Cancelar tentativa") : t("Desconectar")) : t("Parar servidor");
   $("host").required = client;
   for (const input of [...form.elements.mode, $("port"), $("host")]) input.disabled = active || submitting;
   $("start").hidden = active || (client && !manual && !host);
   $("start").disabled = !ready || submitting;
-  $("start").textContent = client ? (!manual && host && host === lastProfile?.host ? "Reconectar" : "Conectar") : "Iniciar servidor";
+  $("start").textContent = client ? (!manual && host && host === lastProfile?.host ? t("Reconectar") : t("Conectar")) : t("Iniciar servidor");
   $("stop").hidden = !active;
   $("restart").hidden = !active;
   for (const button of document.querySelectorAll("[data-action]")) button.disabled = !ready;
@@ -94,7 +101,7 @@ function finishMove(message) {
   waitingId = null;
   waitingForMove = false;
   $("requestManager").disabled = false;
-  $("moveStatus").textContent = message;
+  $("moveStatus").textContent = t(message);
   if (keyboardMoveName) {
     const name = keyboardMoveName;
     keyboardMoveName = null;
@@ -287,8 +294,8 @@ async function moveScreen(source, {anchor,side}) {
   drag = null;
   waitingId = request.id;
   waitingForMove = true;
-  $("moveStatus").textContent = deskModel.remote ? "Aguardando confirmação do servidor…" : "Aplicando disposição…";
-  waitTimer = setTimeout(() => finishMove("Confirmação não recebida. Confira a mesa antes de repetir."), 65000);
+  $("moveStatus").textContent = deskModel.remote ? t("Aguardando confirmação do servidor…") : t("Aplicando disposição…");
+  waitTimer = setTimeout(() => finishMove(t("Confirmação não recebida. Confira a mesa antes de repetir.")), 65000);
   try { await invoke("control", {request}); } catch (error) { finishMove(String(error)); }
 }
 function enableMove(screen, piece) {
@@ -318,7 +325,7 @@ function productIcon(value) {
   const icon = document.createElement("span");
   icon.className = "product-icon";
   icon.dataset.product = key;
-  icon.title = products[key] || "Aplicativo não identificado";
+  icon.title = products[key] || t("Aplicativo não identificado");
   icon.setAttribute("role", "img");
   icon.setAttribute("aria-label", icon.title);
   return icon;
@@ -328,7 +335,7 @@ function osIcon(os) {
   icon.className = "os-icon";
   const known = Object.hasOwn(glyphs,os) ? os : "unknown";
   icon.dataset.os = known;
-  icon.title = systems[known];
+  icon.title = t(systems[known]);
   icon.innerHTML = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none" aria-hidden="true">' + glyphs[known] + '</svg>';
   return icon;
 }
@@ -338,10 +345,10 @@ function renderDetails() {
   if (!piece) { detailName = null; return; }
   const slots = deskModel.editable ? validSlots(piece, deskModel.pieces, deskModel.bounds) : [];
   const positions = $("movePosition");
-  const labels = {left:"À esquerda de ", right:"À direita de ", up:"Acima de ", down:"Abaixo de "};
-  const signature = JSON.stringify(slots);
+  const labels = {left:"À esquerda de {name}", right:"À direita de {name}", up:"Acima de {name}", down:"Abaixo de {name}"};
+  const signature = JSON.stringify([document.documentElement.lang, slots]);
   if (positions.dataset.slots !== signature) {
-    positions.replaceChildren(...slots.map(slot => new Option(labels[slot.side] + slot.anchor, JSON.stringify(slot))));
+    positions.replaceChildren(...slots.map(slot => new Option(t(labels[slot.side], {name:slot.anchor}), JSON.stringify(slot))));
     positions.dataset.slots = signature;
   }
   $("moveMachine").hidden = !slots.length;
@@ -350,17 +357,17 @@ function renderDetails() {
   const isHost = piece.primary || (piece.local && !deskModel.remote && lastProfile.mode === "server");
   const serverTime = isHost ? deskModel.startedAt : deskModel.since[piece.name];
   const since = serverTime ? serverTime + (deskModel.remote?.clockOffset || 0) : piece.local && lastProfile.localConnectedAt;
-  const facts = [["Aplicativo", Object.hasOwn(products, info.product) ? products[info.product] : "Não identificado"], ["Sistema operacional", Object.hasOwn(systems,info.os) ? systems[info.os] : systems.unknown],
-    ["Hostname", info.hostname || "Não informado"], ["Usuário", info.user || "Não informado"]];
+  const facts = [[t("Aplicativo"), Object.hasOwn(products, info.product) ? products[info.product] : t("Não identificado")], [t("Sistema operacional"), Object.hasOwn(systems,info.os) ? t(systems[info.os]) : t(systems.unknown)],
+    ["Hostname", info.hostname || t("Não informado")], [t("Usuário"), info.user || t("Não informado")]];
   if (since > 0) {
     const minutes = Math.max(0,Math.floor((Date.now()-since)/60000));
-    facts.push([isHost ? "Compartilhando há" : "Conectado há",
-      minutes === 0 ? "Menos de 1 min" : minutes + " min"]);
+    facts.push([isHost ? t("Compartilhando há") : t("Conectado há"),
+      minutes === 0 ? t("Menos de 1 min") : minutes + " min"]);
   }
   if (lastProfile.focus?.computer === piece.name) {
     const display = lastProfile.focus.monitor;
-    facts.push(["Monitor em foco", display?.name || (display?.width ? display.width + " × " + display.height : "Não informado")]);
-    facts.push(["Bordas", lastProfile.focus.locked ? "Travadas" : "Livres"]);
+    facts.push([t("Monitor em foco"), display?.name || (display?.width ? display.width + " × " + display.height : t("Não informado"))]);
+    facts.push([t("Bordas"), lastProfile.focus.locked ? t("Travadas") : t("Livres")]);
   }
   const dl = $("machineFacts");
   dl.replaceChildren();
@@ -394,8 +401,8 @@ $("requestManager").addEventListener("click", async () => {
   if (waitingId) return;
   waitingId = crypto.randomUUID();
   $("requestManager").disabled = true;
-  $("moveStatus").textContent = "Aguardando permissão do servidor…";
-  waitTimer = setTimeout(() => finishMove("Pedido expirado. Tente novamente."), 65000);
+  $("moveStatus").textContent = t("Aguardando permissão do servidor…");
+  waitTimer = setTimeout(() => finishMove(t("Pedido expirado. Tente novamente.")), 65000);
   try { await invoke("control", {request:{action:"requestManager", id:waitingId}}); }
   catch (error) { finishMove(String(error)); }
 });
@@ -408,11 +415,11 @@ function drawDesk(s) {
     .map(p => ({...p, primary:p.local, local:p.name === remote.peer})) :
     server && !s.externalConfig ? [...(s.screens || [])] : [];
   if (waitingId && remote?.receipt?.id === waitingId) finishMove(remote.receipt.message);
-  if (!server && s.connection !== "Connected" && waitingId) finishMove("Conexão encerrada.");
-  if (waitingForMove && remote && !remote.editable) finishMove("Permissão encerrada. Confira o mapa atualizado.");
+  if (!server && s.connection !== "Connected" && waitingId) finishMove(t("Conexão encerrada."));
+  if (waitingForMove && remote && !remote.editable) finishMove(t("Permissão encerrada. Confira o mapa atualizado."));
   const pending = server && s.pendingManager?.id ? s.pendingManager : null;
   $("approval").hidden = !pending;
-  if (pending) $("moveQuestion").textContent = "Permitir que " + pending.peer + " organize as telas até se desconectar?";
+  if (pending) $("moveQuestion").textContent = t("Permitir que {name} organize as telas até se desconectar?", {name:pending.peer});
   const editable = server ? !s.externalConfig && s.revision : remote?.canRequestManager && remote.editable;
   $("requestManager").hidden = !remote?.canRequestManager || !!editable;
   const managers = $("managers");
@@ -420,7 +427,7 @@ function drawDesk(s) {
   if (server) for (const [session, peer] of Object.entries(s.managers || {})) {
     const revoke = document.createElement("button");
     revoke.type = "button";
-    revoke.textContent = "Revogar permissão de " + peer;
+    revoke.textContent = t("Revogar permissão de {name}", {name:peer});
     revoke.addEventListener("click", () => send({action:"revokeManager", session}));
     managers.append(revoke);
   }
@@ -437,7 +444,7 @@ function drawDesk(s) {
     if (piece.local) return {...local, product:"deskonnect", user:s.localUser};
     return (remote || s).machines?.[piece.name] || {};
   };
-  const signature = JSON.stringify([pieces,revision,!!editable,!!remote]);
+  const signature = JSON.stringify([document.documentElement.lang,pieces,revision,!!editable,!!remote]);
   const sameCards = deskModel?.signature === signature;
   const nodes = sameCards ? deskModel.nodes : new Map();
   const oldRects = new Map();
@@ -454,8 +461,8 @@ function drawDesk(s) {
     since:(remote || s).since || {}, startedAt:(remote || s).startedAt};
   $("shareUser").checked = !!s.shareUser;
   for (const piece of pieces) {
-    const label = piece.primary ? "Servidor" : piece.local ? "Este computador" :
-      clients.includes(piece.name) ? "Conectado" : "Desconectado";
+    const label = piece.primary ? t("Servidor") : piece.local ? t("Este computador") :
+      clients.includes(piece.name) ? t("Conectado") : t("Desconectado");
     const number = s.focus?.numbers?.[piece.name];
     const displayName = number ? number + " · " + piece.name : piece.name;
     const focused = s.focus?.computer === piece.name;
@@ -483,7 +490,7 @@ function drawDesk(s) {
     state.textContent = label;
     const details = document.createElement("button");
     details.type = "button"; details.className = "machine-info"; details.textContent = "ⓘ";
-    details.setAttribute("aria-label","Detalhes de " + piece.name);
+    details.setAttribute("aria-label",t("Detalhes de {name}", {name:piece.name}));
     details.setAttribute("aria-controls","machinePanel");
     details.addEventListener("pointerdown", () => { screen.draggable = false; });
     details.addEventListener("pointerleave", () => { screen.draggable = !!editable && pieces.length > 1; });
@@ -508,14 +515,14 @@ function drawDesk(s) {
   renderDetails();
   const note = $("mapNote");
   const unplaced = clients.filter(name => !pieces.some(piece => piece.name === name));
-  note.textContent = server && s.externalConfig ? "Disposição definida por arquivo externo." : "";
-  if (server && unplaced.length) note.textContent += " Clientes conectados: " + unplaced.join(", ");
-  if (editable && pieces.length > 1) note.textContent = "Arraste um monitor ou escolha a nova posição nos detalhes da tela.";
-  if (remote && !editable) note.textContent = remote.external ? "Disposição definida por arquivo externo." :
-    remote.canRequestManager ? "Mesa em leitura. Solicite permissão para organizar as telas." :
-    "Mesa em leitura. A edição exige um servidor atualizado e autenticação dos certificados dos clientes.";
+  note.textContent = server && s.externalConfig ? t("Disposição definida por arquivo externo.") : "";
+  if (server && unplaced.length) note.textContent += " " + t("Clientes conectados: {name}", {name:unplaced.join(", ")});
+  if (editable && pieces.length > 1) note.textContent = t("Arraste um monitor ou escolha a nova posição nos detalhes da tela.");
+  if (remote && !editable) note.textContent = remote.external ? t("Disposição definida por arquivo externo.") :
+    remote.canRequestManager ? t("Mesa em leitura. Solicite permissão para organizar as telas.") :
+    t("Mesa em leitura. A edição exige um servidor atualizado e autenticação dos certificados dos clientes.");
   if (!remote && !server && s.mode === "client" && active && s.connection === "Connected")
-    note.textContent = "Conectado a " + s.host + ". A disposição é definida no servidor.";
+    note.textContent = t("Conectado a {name}. A disposição é definida no servidor.", {name:s.host});
   note.hidden = !note.textContent;
 }
 for (const [button, accept] of [["allowInvite", true], ["denyInvite", false]]) {
@@ -578,7 +585,7 @@ function settingsForm(id, saveAction, resetId) {
     pending = false;
     if (saved) dirty = false;
     update(lastProfile);
-    message.textContent = text;
+    message.textContent = t(text);
   }
   async function submit(action, options) {
     if (pending || !lastProfile?.writable || !original) return;
@@ -606,7 +613,7 @@ const configSource = settingsForm("configSource","saveSource","resetSource");
 const application = settingsForm("application","saveApplication","resetApplication");
 const network = settingsForm("network","saveNetwork","resetNetwork");
 $("regenerateCertificate").onclick = () => {
-  if (window.confirm("Substituir a identidade TLS deste computador? Os pares precisarão confiar na nova impressão digital."))
+  if (window.confirm(t("Substituir a identidade TLS deste computador? Os pares precisarão confiar na nova impressão digital.")))
     network.submit("regenerateCertificate", {bits:Number($("nextKeySize").value)});
 };
 function updateProfileControls(s) {
@@ -631,13 +638,14 @@ for (const action of ["renameComputer", "removeComputer", "resetProfile"]) {
     const request = {action, revision:s.revision, editor:s.editorRevision};
     if (action !== "resetProfile") request.name = $("profileComputer").value;
     if (action === "renameComputer") request.replacement = $("profileName").value.trim();
-    else if (!window.confirm(action === "resetProfile" ? "Apagar o mapa, os atalhos, o histórico e as preferências deste perfil?" :
-      "Remover " + request.name + " e as ações que só têm esse computador como destino?")) return;
+    else if (!window.confirm(action === "resetProfile" ? t("Apagar o mapa, os atalhos, o histórico e as preferências deste perfil?") :
+      t("Remover {name} e as ações que só têm esse computador como destino?", {name:request.name}))) return;
     $("profileMessage").textContent = "";
     send(request);
   };
 }
 function applyState(s) {
+  window.deskI18n.setLanguage(s.application?.language, true);
   updateProfileControls(s);
   configSource.update(s);
   application.update(s);
@@ -651,18 +659,18 @@ function applyState(s) {
   inputOptions.querySelector("fieldset").disabled = !s.writable;
   $("clearHistory").disabled = !s.hasHistory;
   if (!inputDirty) fillInput(s.clientOptions);
-  $("fingerprint").textContent = s.fingerprint || "Certificado local indisponível.";
+  $("fingerprint").textContent = s.fingerprint || t("Certificado local indisponível.");
   const invitation = s.invitation;
   $("invitation").hidden = !invitation?.id;
   if (!invitation?.id && $("invitation").open) $("invitation").close();
   if (invitation?.id) {
     const certificate = invitation.kind === "certificate";
-    $("inviteTitle").textContent = certificate ? "Confiar neste certificado?" : "Adicionar computador à mesa?";
+    $("inviteTitle").textContent = certificate ? t("Confiar neste certificado?") : t("Adicionar computador à mesa?");
     $("inviteContext").textContent = certificate ?
-      "Compare esta impressão SHA-256 com a exibida no outro computador antes de aceitar." :
-      "Um computador pediu acesso. A inclusão reinicia o compartilhamento.";
+      t("Compare esta impressão SHA-256 com a exibida no outro computador antes de aceitar.") :
+      t("Um computador pediu acesso. A inclusão reinicia o compartilhamento.");
     $("inviteIdentity").textContent = invitation.identity;
-    $("allowInvite").textContent = certificate ? "Confiar" : "Adicionar computador";
+    $("allowInvite").textContent = certificate ? t("Confiar") : t("Adicionar computador");
     if (!$("invitation").open) $("invitation").showModal();
 
   }
@@ -680,25 +688,23 @@ function applyState(s) {
   const remotePrimary = s.remoteMap?.screens?.find(piece => piece?.local);
   const remoteProduct = s.remoteMap?.machines?.[remotePrimary?.name]?.product || s.serverProduct;
   const peers = s.mode === "server" ? (s.clients || []) : s.host ? [s.host] : [];
-  $("peers").replaceChildren(...(peers.length ? peers : ["Nenhum computador conectado."]).map(name => {
+  $("peers").replaceChildren(...(peers.length ? peers : [t("Nenhum computador conectado.")]).map(name => {
     const row = document.createElement("li");
     row.textContent = name;
     if (peers.length && (s.mode === "server" || s.connection === "Connected"))
       row.prepend(productIcon(s.mode === "server" ? s.machines?.[name]?.product : remoteProduct));
     return row;
   }));
-  $("openConnections").textContent = s.mode === "server" ? "Conexões (" + peers.length + ")" : "Sessão";
+  $("openConnections").textContent = s.mode === "server" ? t("Conexões ({count})", {count:peers.length}) : t("Sessão");
 
   drawDesk(s);
   $("device").textContent = s.name;
-  $("tls").textContent = s.tls ? "TLS habilitado" : "TLS desabilitado";
-  $("status").textContent = s.process === "Stopped" && s.mode === "client"
-    ? "Desconectado" : processLabels[s.process] ?? connectionLabels[s.connection] ?? s.process;
-  $("status").dataset.live = String(s.process === "Started" && ["Listening","Connected"].includes(s.connection));
-  if (s.mode === "server" && s.connection === "Listening" && peers.length)
-    $("status").textContent = peers.length === 1 ? "Compartilhando com " + peers[0] : "Compartilhando com " + peers.length + " computadores";
-  if (s.mode === "client" && s.connection === "Connected") $("status").prepend(productIcon(remoteProduct));
-  $("status").dataset.connection = s.process === "Started" ? (s.connection === "Listening" && peers.length ? "Connected" : s.connection) : s.process;
+  $("tls").textContent = s.tls ? t("TLS habilitado") : t("TLS desabilitado");
+  let label = s.process === "Stopped" && s.mode === "client"
+    ? t("Desconectado") : t(processLabels[s.process] ?? connectionLabels[s.connection] ?? s.process);
+  const sharing = s.process === "Started" && s.mode === "server" && s.connection === "Listening" && peers.length > 0;
+  if (sharing) label = peers.length === 1 ? t("Compartilhando com {name}", {name:peers[0]}) : t("Compartilhando com {count} computadores", {count:peers.length});
+  setStatus(sharing ? "Connected" : s.process === "Started" ? s.connection : s.process, label);
   controls();
 }
 $("dismissLayouts").addEventListener("click", () => send({action:"dismissLayouts",remember:false}));
@@ -746,14 +752,14 @@ function showServers(servers) {
     const details = document.createElement("small");
     name.textContent = server.name || server.host;
     address.textContent = server.host.includes(":") ? `[${server.host}]:${server.port}` : `${server.host}:${server.port}`;
-    const product = Object.hasOwn(products, server.product) ? products[server.product] : "Servidor compatível";
-    details.textContent = [product, systems[server.os] ?? systems.unknown, server.protocol, server.tls ? "TLS" : "TCP sem TLS"].join(" · ");
+    const product = Object.hasOwn(products, server.product) ? products[server.product] : t("Servidor compatível");
+    details.textContent = [product, t(systems[server.os] ?? systems.unknown), server.protocol, server.tls ? "TLS" : t("TCP sem TLS")].join(" · ");
     name.prepend(productIcon(server.product));
     description.append(name, address, details);
     const select = document.createElement("button");
     select.type = "button";
-    select.textContent = "Selecionar";
-    select.setAttribute("aria-label", `Selecionar ${name.textContent}`);
+    select.textContent = t("Selecionar");
+    select.setAttribute("aria-label", t("Selecionar {name}", {name:name.textContent}));
     select.disabled = active || submitting;
     select.addEventListener("click", () => {
       // Announced TLS and identity are informational. Only the user-selected endpoint is copied.
@@ -784,19 +790,19 @@ $("discover").addEventListener("click", async () => {
   refresh.disabled = true;
   errors("");
   showServers([]);
-  $("discoveryMessage").textContent = "Buscando servidores na rede…";
+  $("discoveryMessage").textContent = t("Buscando servidores na rede…");
   try {
     const result = await invoke("discover", {known:$("known").checked});
     if (generation !== discoveryGeneration) return;
     showServers(result.servers);
-    let resultText = "Nenhum servidor encontrado. Você também pode informar o endereço do servidor.";
-    if (result.servers.length === 1) resultText = "1 servidor encontrado.";
-    if (result.servers.length > 1) resultText = `${result.servers.length} servidores encontrados.`;
+    let resultText = t("Nenhum servidor encontrado. Você também pode informar o endereço do servidor.");
+    if (result.servers.length === 1) resultText = t("1 servidor encontrado.");
+    if (result.servers.length > 1) resultText = t("{count} servidores encontrados.", {count:result.servers.length});
     $("discoveryMessage").textContent = result.multicastUnavailable
-      ? "A descoberta multicast está indisponível nesta rede. " + resultText : resultText;
+      ? t("A descoberta multicast está indisponível nesta rede.") + " " + resultText : resultText;
   } catch (error) {
     if (generation !== discoveryGeneration) return;
-    $("discoveryMessage").textContent = "A busca não foi concluída.";
+    $("discoveryMessage").textContent = t("A busca não foi concluída.");
     errors(error);
   } finally {
     if (generation === discoveryGeneration) refresh.disabled = false;
@@ -835,15 +841,15 @@ async function initialize() {
   controls();
   try {
     await listen("desktop-update", ({payload}) => {
-      if (payload.type === "profileError") $("profileMessage").textContent = payload.value;
-      if (payload.type === "profileSaved") { $("profileMessage").textContent = "Perfil atualizado."; $("profileName").value = ""; if (lastProfile) updateProfileControls(lastProfile); }
-      if (payload.type === "sourceSaved") configSource.result(true, "Origem salva.");
+      if (payload.type === "profileError") $("profileMessage").textContent = t(payload.value);
+      if (payload.type === "profileSaved") { $("profileMessage").textContent = t("Perfil atualizado."); $("profileName").value = ""; if (lastProfile) updateProfileControls(lastProfile); }
+      if (payload.type === "sourceSaved") configSource.result(true, t("Origem salva."));
       if (payload.type === "sourceError") configSource.result(false, payload.value);
-      if (payload.type === "applicationSaved") application.result(true, "Preferências salvas.");
+      if (payload.type === "applicationSaved") application.result(true, t("Preferências salvas."));
       if (payload.type === "applicationError") application.result(false, payload.value);
-      if (payload.type === "networkSaved") network.result(true, "Preferências de rede e TLS salvas.");
+      if (payload.type === "networkSaved") network.result(true, t("Preferências de rede e TLS salvas."));
       if (payload.type === "networkError") network.result(false, payload.value);
-      if (payload.type === "diagnosticSaved") diagnostics.result(true, "Diagnóstico salvo.");
+      if (payload.type === "diagnosticSaved") diagnostics.result(true, t("Diagnóstico salvo."));
       if (payload.type === "diagnosticError") diagnostics.result(false, payload.value);
       if (payload.type === "serverEditorError") window.serverEditorUI.result(false, payload.value);
       if (payload.type === "serverEditorSaved") window.serverEditorUI.result(true);
@@ -875,8 +881,8 @@ async function initialize() {
       $("screens").replaceChildren();
       $("mapNote").hidden = true;
       controls();
-      $("status").textContent = "Controles desconectados";
-      errors("Os controles do Deskonnect foram encerrados. Feche outra interface aberta e reabra esta janela.");
+      setStatus("Disconnected", t("Controles desconectados"));
+      errors(t("Os controles do Deskonnect foram encerrados. Feche outra interface aberta e reabra esta janela."));
     });
     await send({action:"snapshot"});
   } catch (error) {
