@@ -174,7 +174,8 @@ void I18N::detectLanguages()
     const auto longCode = translator.language();
     //: Replace with your Language name
     //: This is a required string
-    QString nativeLang = translator.translate("i18n", QT_TRANSLATE_NOOP("i18n", "LocalizedName"));
+    static constexpr auto localizedName = QT_TRANSLATE_NOOP("i18n", "LocalizedName");
+    QString nativeLang = translator.translate("i18n", localizedName);
     if (nativeLang.isEmpty())
       nativeLang = QStringLiteral("English");
 
