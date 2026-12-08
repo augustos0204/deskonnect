@@ -704,6 +704,8 @@ export async function installDeskonnect(log, {service = process.platform === 'wi
     const stage = path.join(work, 'app');
     const config = ['--preset', 'distribution', '-B', build];
     if (os === 'win32') config.push('-DBUILD_INSTALLER=OFF', '-DOPENSSL_ROOT_DIR=' + env.OPENSSL_ROOT_DIR);
+    if (os === 'win32' && env.DESKONNECT_WINDOWS_AUDIO_PACKAGE_DIR)
+      config.push('-DDESKONNECT_WINDOWS_AUDIO_PACKAGE_DIR=' + path.resolve(env.DESKONNECT_WINDOWS_AUDIO_PACKAGE_DIR));
     if (os === 'linux') {
       const include = path.join(here, 'probe', 'linux-x11.cmake');
       config.push('-DCMAKE_PROJECT_deskonnect_INCLUDE=' + include);

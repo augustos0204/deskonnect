@@ -83,3 +83,7 @@ Consulte a [configuração oficial de Trusted Publishers do npm](https://docs.np
 ## Verificação após a instalação
 
 Na pasta em que você executou `npx deskonnect install`, rode `npx --offline deskonnect verify`. A CLI verifica os arquivos do desktop e da biblioteca de sessão, executa o launcher e o core com `--version` e, no macOS, verifica a assinatura do bundle. O comando pode ser repetido com uma sessão em andamento. Uma falha retorna código diferente de zero e identifica o arquivo ou o comando que falhou.
+
+## Áudio virtual opcional
+
+Execute `npx deskonnect install --audio` para preparar também o áudio virtual. O comando instala o pacote HAL no macOS, verifica PipeWire no Linux e solicita a instalação do driver no Windows quando o pacote assinado está disponível. No Linux, a instalação de dependências usa APT, DNF ou Pacman e deve ser iniciada na sessão do usuário. No Windows, builds locais podem receber a pasta do pacote assinado por `DESKONNECT_WINDOWS_AUDIO_PACKAGE_DIR`. A ativação de cada rota continua no card da máquina.

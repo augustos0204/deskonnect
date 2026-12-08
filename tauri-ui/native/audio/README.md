@@ -6,6 +6,8 @@ O áudio exige uma conexão Deskonnect autenticada entre os participantes. Cada 
 
 ## Instalação
 
+Execute `npx deskonnect install --audio` para preparar também o áudio virtual. O comando instala o pacote HAL no macOS, verifica PipeWire no Linux e solicita a instalação do driver no Windows quando o pacote assinado está disponível. No Linux, a instalação de dependências usa APT, DNF ou Pacman e deve ser iniciada na sessão do usuário. No Windows, builds locais podem receber a pasta do pacote assinado por `DESKONNECT_WINDOWS_AUDIO_PACKAGE_DIR`. A ativação de cada rota continua no card da máquina.
+
 - **Linux** requer uma sessão PipeWire com gerenciador de sessão e as ferramentas `pw-cat` e `pw-dump`. O helper acompanha o desktop. Os nós virtuais existem enquanto o processo da rota está ativo.
 - **macOS** inclui o instalador opcional `DeskonnectAudio.pkg` em `Deskonnect.app/Contents/Resources/Audio/`. Instale esse componente para receber dispositivos virtuais. A oferta de dispositivos físicos usa Core Audio. O macOS pode pedir acesso ao microfone na primeira captura. Após a instalação, reinicie a sessão de áudio ou o Mac caso o componente ainda não apareça como disponível no Deskonnect.
 - **Windows** usa WASAPI para os dispositivos físicos. Para habilitar os dispositivos virtuais, o pacote Windows precisa incluir o adaptador WaveRT assinado para a arquitetura instalada. Em um terminal elevado, execute `deskonnect-audio-endpoint.exe install-driver` junto aos arquivos instalados. `remove-driver` remove a instância do adaptador. O Windows gerencia o pacote no Driver Store.
