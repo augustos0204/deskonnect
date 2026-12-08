@@ -2,18 +2,18 @@ name: Publicar Deskonnect no npm
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 concurrency:
-  group: deskonnect-npm-release
+  group: deskonnect-npm-release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions: {}
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -72,9 +72,11 @@ Se houver uma interrupção abrupta durante a cópia final, a pasta `.deskonnect
 
 ## Próximas versões
 
-Cada push na `main` dispara o workflow, inclusive merges. Enquanto faltar a tag inicial `deskonnect-v0.1.0`, ele informa que aguarda a primeira publicação. Após o bootstrap, o semantic-release decide se há uma versão a publicar. Para reexecutar a análise manualmente, use **GitHub → Actions → Publicar Deskonnect no npm → Run workflow** na `main`. O GitHub precisa permitir a criação das tags `deskonnect-v*` pelo workflow. O job usa OIDC para publicar e o GITHUB_TOKEN automático para enviar a tag. As dependências do semantic-release ficam em `distribution/release`.
+A `main` publica versões estáveis em `latest`. A `develop` publica pré-versões `-beta.N` em `beta`. Cada push nessas branches dispara o workflow, inclusive merges. Enquanto faltar a tag inicial `deskonnect-v0.1.0`, ele informa que aguarda a primeira publicação. Após o bootstrap, o semantic-release decide se há uma versão a publicar. Para reexecutar a análise manualmente, use **GitHub → Actions → Publicar Deskonnect no npm → Run workflow** na branch desejada. O GitHub precisa permitir a criação das tags `deskonnect-v*` pelo workflow. O job usa OIDC para publicar e o GITHUB_TOKEN automático para enviar a tag. As dependências do semantic-release ficam em `distribution/release`.
 
 O semantic-release avalia os commits desde a última tag do Deskonnect. `fix: corrige reconexão` gera patch, `feat: adiciona pareamento` gera minor e um rodapé `BREAKING CHANGE: descrição` gera major. Se houver mais de um tipo, vale o maior incremento. Commits exclusivamente de documentação com `docs:` normalmente encerram a execução sem publicação. A versão calculada é aplicada ao pacote preparado em `dist/npm-release`. As versões do aplicativo nativo e do projeto Tauri seguem o build existente.
+
+Para testar a pré-versão no Windows, use uma pasta de teste e execute `npm view @noctacore/deskonnect dist-tags`. Com a tag `beta` disponível, use `npx @noctacore/deskonnect@beta prepare-windows` para preparar os SDKs na primeira instalação e `npx @noctacore/deskonnect@beta install` para instalar.
 
 Depois da publicação, qualquer pessoa com os pré-requisitos da plataforma pode executar `npm i @noctacore/deskonnect` e então `npx deskonnect install`.
 

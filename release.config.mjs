@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 export default {
-  branches: ['main'],
+  branches: ['main', {name: 'develop', channel: 'beta', prerelease: 'beta'}],
   tagFormat: 'deskonnect-v${version}',
   plugins: [
     '@semantic-release/commit-analyzer',
