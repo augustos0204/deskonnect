@@ -516,6 +516,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
 
     // cut over
     finishSelector(false);
+    auto *source = m_active;
     m_active = dst;
     publishFocus();
 
@@ -527,7 +528,10 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
     if (crossing != Direction::NoDirection) {
       const char *edge = crossing == Direction::Left ? "right" : crossing == Direction::Right ? "left" :
                          crossing == Direction::Top ? "bottom" : "top";
-      publishFeedback({{"kind", "crossing"}, {"edge", edge}});
+      const char *exitEdge = crossing == Direction::Left ? "left" : crossing == Direction::Right ? "right" :
+                             crossing == Direction::Top ? "top" : "bottom";
+      publishFeedback(source, {{"kind", "crossing"}, {"phase", "out"}, {"edge", exitEdge}, {"x", m_exitX}, {"y", m_exitY}});
+      publishFeedback(dst, {{"kind", "crossing"}, {"phase", "in"}, {"edge", edge}, {"x", x}, {"y", y}});
     }
 
     if (m_enableClipboard) {
@@ -840,6 +844,8 @@ bool Server::isSwitchOkay(
 
   // note if the switch direction has changed.  save the new
   // direction and computer if so.
+  m_exitX = xActive;
+  m_exitY = yActive;
   bool isNewDirection = (dir != m_switchDir);
   if (isNewDirection || m_switchComputer == nullptr) {
     m_switchDir = dir;
@@ -1411,11 +1417,11 @@ void Server::publishFocus() const
   }));
 }
 
-void Server::publishFeedback(const QJsonObject &state)
+void Server::publishFeedback(BaseClientProxy *target, const QJsonObject &state)
 {
-  if (m_active == m_primaryClient)
+  if (target == m_primaryClient)
     ipcSendToClient("screenFeedback", deskonnect::layout::encode(state));
-  else if (auto *peer = dynamic_cast<ClientProxy1_0 *>(m_active))
+  else if (auto *peer = dynamic_cast<ClientProxy1_0 *>(target))
     peer->sendFeedback(state);
 }
 
@@ -1519,6 +1525,10 @@ void Server::handleToggleComputerEvent(const Event &)
   }
 
   jumpToComputer(clientIt->second);
+  if (m_active == clientIt->second) {
+    const auto name = QString::fromStdString(*nextIt);
+    publishFeedback(m_active, {{"kind", "switch"}, {"name", name}, {"number", m_screenNumbers.value(name).toInt()}});
+  }
 }
 
 void Server::handleKeyboardBroadcastEvent(const Event &event)
@@ -1577,7 +1587,7 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
   // enter new state
   if (newState != m_lockedToComputer) {
     m_lockedToComputer = newState;
-    publishFeedback({{"kind", "lock"}, {"locked", newState}});
+    publishFeedback(m_active, {{"kind", "lock"}, {"locked", newState}});
     publishFocus();
     LOG_INFO("cursor %s current computer", m_lockedToComputer ? "locked to" : "unlocked from");
 

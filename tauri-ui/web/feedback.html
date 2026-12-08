@@ -15,7 +15,18 @@
 </head>
 <body>
   <template id="island"><div class="island"><img src="deskonnect.svg" alt=""><strong></strong></div></template>
-  <template id="crossing"><div class="wave"><i></i></div></template>
+  <template id="crossing">
+    <svg class="wave" viewBox="0 0 136 136" aria-hidden="true">
+      <defs>
+        <path id="meniscus" d="M -3 -64 C -3 -39 5 -28 12 -18 C 22 -6 20 7 12 18 C 4 29 -2 40 -3 64"/>
+        <g id="rim">
+          <use href="#meniscus" class="shade" transform="translate(1.3 0)"/>
+          <use href="#meniscus" class="glint"/>
+        </g>
+      </defs>
+      <g class="contact"><use class="crest" href="#rim"/><use class="echo" href="#rim"/></g>
+    </svg>
+  </template>
   <main role="status"></main>
   <script defer src="feedback.js"></script>
 </body>

@@ -8,7 +8,7 @@ main { display: grid; place-items: center; font: 600 15px/1.2 system-ui, sans-se
   animation: island 1.55s both;
 }
 .island img { width: 30px; height: 30px; flex: none; border-radius: 50%; }
-.island strong { animation: legend 1.55s both; }
+.island strong { overflow: hidden; text-overflow: ellipsis; animation: legend 1.55s both; }
 @keyframes island {
   0% { width: 42px; opacity: 0; }
   8% { width: 42px; opacity: 1; }
@@ -16,23 +16,30 @@ main { display: grid; place-items: center; font: 600 15px/1.2 system-ui, sans-se
   100% { width: 42px; opacity: 0; }
 }
 @keyframes legend { 0%, 12%, 95%, 100% { opacity: 0; } 28%, 80% { opacity: 1; } }
-.wave { width: 100%; height: 100%; position: relative; }
-.wave[data-edge=right] { transform: rotate(180deg); }
-.wave[data-edge=top] { transform: rotate(90deg); }
-.wave[data-edge=bottom] { transform: rotate(-90deg); }
-.wave i {
-  position: absolute; left: -14px; top: 15%; height: 70%; width: 34px; border-radius: 50%;
-  background: linear-gradient(95deg, #508e9259, #87e8d6aa 72%, #e8ffffdc);
-  border-right: 1px solid #efffff; transform-origin: 0 50%;
-  animation: refraction 400ms cubic-bezier(.18,.75,.3,1) both;
+.wave { width: 100%; height: 100%; fill: none; }
+.wave .glint { stroke: rgb(255 255 255 / 65%); stroke-width: 1.1; }
+.wave .shade { stroke: rgb(0 0 0 / 26%); stroke-width: 1.5; }
+.wave .crest, .wave .echo {
+  transform-origin: 0 0;
+  animation: arrival 490ms cubic-bezier(.18,.62,.28,1) both;
 }
-@keyframes refraction {
-  0% { transform: scale(.42,.28); opacity: 0; }
-  27% { transform: scale(1.38,.74); opacity: .95; }
-  62% { transform: scale(.95,1.08); opacity: .72; }
-  100% { transform: scale(.35,1.3); opacity: 0; }
+.wave .echo { animation-delay: 55ms; stroke-opacity: .45; }
+.wave[data-phase=out] .crest, .wave[data-phase=out] .echo {
+  animation-name: departure;
+}
+@keyframes departure {
+  0% { transform: translateX(13px) scale(1.65,.77); opacity: 0; }
+  30% { opacity: .76; }
+  74% { transform: translateX(0) scale(.72,.54); opacity: .9; }
+  100% { transform: translateX(-2px) scale(.12,.28); opacity: 0; }
+}
+@keyframes arrival {
+  0% { transform: translateX(-1px) scale(.12,.22); opacity: 0; }
+  20% { opacity: .98; }
+  62% { transform: translateX(5px) scale(1.05,.78); opacity: .68; }
+  100% { transform: translateX(16px) scale(1.65,1.05); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .wave { display: none; }
-  .island, .island strong { animation: none; }
+  .island, .island strong { overflow: hidden; text-overflow: ellipsis; animation: none; }
 }

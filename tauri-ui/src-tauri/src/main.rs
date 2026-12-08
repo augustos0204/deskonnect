@@ -507,11 +507,25 @@ fn feedback_state(controller: State<Controller>) -> Value {
 }
 
 #[cfg(native_session)]
-fn display_feedback(app: &AppHandle, state: Value) -> tauri::Result<()> {
+fn display_feedback(app: &AppHandle, mut state: Value) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window("feedback") else {
         return Ok(());
     };
-    let Some((monitor, cursor)) = pointer_target(app) else {
+    // A crossing may already have warped the OS pointer back to the server's center.
+    let contact = state["x"].as_i64().zip(state["y"].as_i64());
+    let target = if state["kind"] == "crossing" {
+        contact.and_then(|(x, y)| {
+            let monitor = app.monitor_from_point(x as f64, y as f64).ok().flatten()?;
+            #[cfg(target_os = "macos")]
+            let scale = 1.0; // The core uses Core Graphics desktop points.
+            #[cfg(not(target_os = "macos"))]
+            let scale = monitor.scale_factor();
+            Some((monitor, Some((x as f64 / scale, y as f64 / scale))))
+        })
+    } else {
+        None
+    };
+    let Some((monitor, cursor)) = target.or_else(|| pointer_target(app)) else {
         return window.hide();
     };
     let scale = monitor.scale_factor();
@@ -520,7 +534,10 @@ fn display_feedback(app: &AppHandle, state: Value) -> tauri::Result<()> {
     let edge = state["edge"].as_str();
     let (width, height, millis) = match (state["kind"].as_str(), edge) {
         (Some("lock"), _) if state["locked"].is_boolean() => (240.0, 64.0, 1600),
-        (Some("crossing"), Some("left" | "right" | "top" | "bottom")) => (136.0, 136.0, 420),
+        (Some("switch"), _) if state["name"].as_str().is_some_and(|s| !s.is_empty()) => {
+            (240.0, 64.0, 1600)
+        }
+        (Some("crossing"), Some("left" | "right" | "top" | "bottom")) => (136.0, 136.0, 550),
         _ => return Ok(()),
     };
     let (cx, cy) = cursor.unwrap_or((origin.x + size.width / 2.0, origin.y + size.height / 2.0));
@@ -535,6 +552,14 @@ fn display_feedback(app: &AppHandle, state: Value) -> tauri::Result<()> {
         (Some("crossing"), Some("bottom")) => (px, max_y),
         _ => (origin.x + (size.width - width) / 2.0, origin.y + 40.0),
     };
+    if state["kind"] == "crossing" {
+        let along = if matches!(edge, Some("left" | "right")) {
+            cy - y
+        } else {
+            cx - x
+        };
+        state["along"] = serde_json::json!(along.clamp(0.0, 136.0));
+    }
     let pos = tauri::LogicalPosition::new(x, y);
     let dim = tauri::LogicalSize::new(width, height);
     #[cfg(target_os = "macos")]

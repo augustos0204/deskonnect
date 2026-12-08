@@ -69,9 +69,14 @@ int deskonnect_session_run(const char *path, int reset, Callback emit, void *con
         }
         return 8;
     }
-    const char *crossing = "{\"type\":\"screenFeedback\",\"value\":{\"kind\":\"crossing\",\"edge\":\"left\"}}";
+    const char *quick = "{\"type\":\"screenFeedback\",\"value\":{\"kind\":\"switch\",\"number\":2,\"name\":\"Studio\"}}";
+    emit(context, quick, strlen(quick));
+    int contactY = (int)(display.origin.y + display.size.height * 0.72);
+    char crossing[200];
+    snprintf(crossing, sizeof(crossing), "{\"type\":\"screenFeedback\",\"value\":{\"kind\":\"crossing\",\"phase\":\"out\",\"edge\":\"right\",\"x\":%d,\"y\":%d}}",
+             (int)CGRectGetMaxX(display)-1, contactY);
     emit(context, crossing, strlen(crossing));
-    CGRect wave = CGRectMake(display.origin.x, floor(fmax(display.origin.y, fmin(position.y-68, CGRectGetMaxY(display)-136))), 136, 136);
+    CGRect wave = CGRectMake(CGRectGetMaxX(display)-136, contactY-68, 136, 136);
     for (int i = 0; i < 20 && !overlayVisible(wave); i++) usleep(20000);
     if (!overlayVisible(wave)) return 9;
     for (int i = 0; i < 30 && overlayVisible(wave); i++) usleep(50000);

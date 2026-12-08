@@ -167,11 +167,12 @@ def check_remote_selector(root, server_profile, client_dir):
         with server.makefile("rb") as local, client.makefile("rb") as remote:
             monitor = {"name":"Left","x":-1920,"y":0,"width":1920,"height":1080,"scale":1}
             send(server, b"layoutPublish", {"machineDetails":True})
-            send(client, b"layoutIdentity", {"selector":True,"feedback":True,"product":"deskonnect","monitor":monitor})
+            send(client, b"layoutIdentity", {"selector":True,"feedback":True,"feedbackVersion":2,"product":"deskonnect","monitor":monitor})
             details = read(local, b"layoutDetails")
             assert details["peer"] == "TestClient" and details["monitor"] == monitor, details
             subprocess.run(["xdotool","key","ctrl+alt+Right"], env=env, check=True)
             assert read(local, b"deskFocus")["computer"] == "TestClient"
+            assert read(remote, b"screenFeedback") == {"kind":"switch","name":"TestClient","number":2}
             for locked in (True, False):
                 subprocess.run(["xdotool","key","ctrl+alt+Up"], env=env, check=True)
                 assert read(remote, b"screenFeedback") == {"kind":"lock","locked":locked}
@@ -198,7 +199,10 @@ assert display and xtest.XTestFakeRelativeMotionEvent(display, 0, 20, 0)
 x11.XSync(display, 0)
 x11.XCloseDisplay(display)
 """], env=env, check=True)
-            assert read(remote, b"screenFeedback") == {"kind":"crossing","edge":"top"}
+            for stream, phase, edge in [(local, "out", "bottom"), (remote, "in", "top")]:
+                ripple = read(stream, b"screenFeedback")
+                assert (ripple["kind"], ripple["phase"], ripple["edge"]) == ("crossing", phase, edge), ripple
+                assert abs(ripple["x"] - width//2) < 2, ripple
 
 
 def tls_identity(directory, name):

@@ -133,6 +133,6 @@ python3 tauri-ui/tests/macos_selector_smoke.py build/desktop/bin/deskonnect-desk
 
 ### Avisos sobre a tela
 
-Ao travar ou liberar as bordas, uma cápsula escura com o ícone do Deskonnect exibe o estado no alto do monitor sob o ponteiro. Ao cruzar para outro computador com o mouse, um reflexo líquido aparece por 400 ms na borda de entrada do destino. A troca pelos atalhos mantém o seletor e o ciclo sem esse reflexo.
+Ao travar ou liberar as bordas, uma cápsula escura com o ícone do Deskonnect exibe o estado no alto do monitor sob o ponteiro. O quick switch reutiliza essa cápsula no destino para mostrar o número e o nome do computador. Ao atravessar com o mouse, duas ondulações transparentes marcam a passagem. A primeira se contrai no ponto de saída e a segunda se abre no ponto de entrada. Cada computador desenha sua fase localmente a partir das coordenadas da travessia. Para ver as duas fases, use esta versão do Deskonnect nas duas máquinas.
 
 Os avisos usam uma janela transparente que ignora cliques e não solicita foco. A preferência do sistema por movimento reduzido mantém a mensagem de trava estática e suprime a onda de travessia. A exibição remota depende de o cliente Deskonnect anunciar suporte a avisos. Aplicam-se os mesmos limites de posicionamento e fullscreen do seletor. O build para macOS habilita a opção de transparência de webviews do Tauri (`macos-private-api`).

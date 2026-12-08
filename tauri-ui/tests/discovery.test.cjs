@@ -559,9 +559,15 @@ test("os avisos mostram o estado confirmado e a borda de entrada e descartam est
   assert.equal(stage.textContent, "Edges locked");
   update({payload:{kind:"lock", locked:false}});
   assert.equal(stage.textContent, "Edges unlocked");
+  update({payload:{kind:"switch",name:"<Studio>",number:2}});
+  assert.equal(stage.textContent, "2 · <Studio>");
   for (const edge of ["top","right","bottom","left"]) {
     update({payload:{kind:"crossing", edge}});
     assert.equal(stage.firstElementChild.dataset.edge, edge);
+    assert.equal(stage.firstElementChild.dataset.phase, "in");
+    update({payload:{kind:"crossing", edge, phase:"out", along:12}});
+    assert.equal(stage.firstElementChild.dataset.phase, "out");
+    assert.match(stage.querySelector(".contact").getAttribute("transform"), /12/);
   }
   update({payload:{kind:"crossing", edge:"invalid"}});
   assert.equal(stage.childElementCount, 0);

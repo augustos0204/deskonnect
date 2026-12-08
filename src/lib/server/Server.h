@@ -421,7 +421,7 @@ private:
   void finishSelector(bool commit);
   void navigateSelector(KeyID key);
   void publishSelector(bool visible);
-  void publishFeedback(const QJsonObject &state);
+  void publishFeedback(BaseClientProxy *target, const QJsonObject &state);
   void publishFocus() const;
   ClientSet m_clientSet;
 
@@ -463,6 +463,7 @@ private:
 
   // common state for computer switch tests.  all tests are always
   // trying to reach the same computer in the same direction.
+  int32_t m_exitX = 0, m_exitY = 0;
   Direction m_switchDir = Direction::NoDirection;
 
   bool m_switchTwoTapEngaged = false;

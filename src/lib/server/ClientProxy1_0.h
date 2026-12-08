@@ -110,7 +110,7 @@ protected:
 private:
   using MessageParser = bool (ClientProxy1_0::*)(const uint8_t *);
 
-  bool m_feedbackSupported = false;
+  int m_feedbackVersion = 0;
   bool m_selectorSupported = false;
   std::string m_layoutPeer;
   bool m_layoutAuthenticated = false;

@@ -256,7 +256,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   bool shareUser = Settings::value(shareKey).toBool();
   QJsonObject localMonitor, deskFocus;
   auto localIdentity = [&] {
-    return QJsonObject{{"feedback", true}, {"selector", true}, {"monitor", localMonitor}, {"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
+    return QJsonObject{{"feedback", true}, {"feedbackVersion", 2}, {"selector", true}, {"monitor", localMonitor}, {"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
                        {"user", shareUser ? localUser : QString()}};
   };
   QTimer reloadRetry;

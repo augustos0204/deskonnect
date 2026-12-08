@@ -168,7 +168,8 @@ bool ClientProxy1_0::parseHandshakeMessage(const uint8_t *code)
 
 void ClientProxy1_0::sendFeedback(const QJsonObject &state)
 {
-  if (!m_feedbackSupported) return;
+  if (m_feedbackVersion == 0) return;
+  if (m_feedbackVersion < 2 && (state.value("kind") == "switch" || state.value("phase") == "out")) return;
   const auto wire = deskonnect::layout::encode({{"feedback", state}}).toStdString();
   ProtocolUtil::writef(getStream(), "KMLS%s", &wire);
 }
@@ -196,7 +197,7 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
     map.insert("editable", manager);
     const auto incoming = deskonnect::layout::decode(QString::fromStdString(wire));
     if (map.value("machineDetails").toBool() && incoming.value("action") == "identify") {
-      m_feedbackSupported = incoming.value("feedback").toBool();
+      m_feedbackVersion = incoming.value("feedback").toBool() ? incoming.value("feedbackVersion").toInt(1) : 0;
       m_selectorSupported = incoming.value("selector").toBool();
       QJsonObject info{{"monitor", incoming.value("monitor").toObject()}, {"os", incoming.value("os").toString().left(16)},
                              {"hostname", incoming.value("hostname").toString().left(253)},
