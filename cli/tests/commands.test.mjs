@@ -61,3 +61,45 @@ test('service-only uninstall skips the local installation', async t => {
   assert.equal(result.stderr.match(/service removed/g)?.length, 1);
   assert.equal(result.stderr.match(/local build removed/g)?.length, 2);
 });
+
+test('install offers optional audio after the application succeeds', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'deskonnect-audio-command-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await mkdir(path.join(root, 'commands'));
+  await mkdir(path.join(root, 'install'));
+  await cp(new URL('../commands/install.mjs', import.meta.url), path.join(root, 'commands/install.mjs'));
+  await cp(new URL('../install/setup-ui.mjs', import.meta.url), path.join(root, 'install/setup-ui.mjs'));
+  await writeFile(path.join(root, 'install/install.mjs'), `
+    export function installDeskonnect() {
+      if (process.env.BUILD_FAIL) throw Error('build failed');
+      return 'app installed';
+    }`);
+  await writeFile(path.join(root, 'install/audio.mjs'), `
+    export function setupAudio() { return 'audio installed'; }`);
+  await writeFile(path.join(root, 'test.mjs'), `
+    import {run} from './commands/install.mjs';
+    process.stdin.isTTY = process.env.INPUT_TTY === '1';
+    process.stderr.isTTY = process.env.OUTPUT_TTY === '1';
+    process.exitCode = await run(process.argv.slice(2));
+  `);
+  const scenarios = [
+    {input: ' SIm \n', ask: true, audio: true},
+    {input: 'talvez\ns\n', ask: true, audio: true, retry: true},
+    {input: 'não\n', ask: true}, {input: '\n', ask: true}, {input: '', ask: true},
+    {flags: ['--audio'], audio: true},
+    {env: {CI: '1'}, input: 's\n'}, {env: {INPUT_TTY: '0'}, input: 's\n'},
+    {env: {OUTPUT_TTY: '0'}, input: 's\n'},
+    {env: {CI: '1', INPUT_TTY: '0'}, flags: ['--audio'], audio: true},
+    {env: {BUILD_FAIL: '1'}, status: 1},
+  ];
+  for (const scenario of scenarios) {
+    const {status, stderr} = spawnSync(process.execPath, ['test.mjs', ...(scenario.flags || [])], {
+      cwd: root, env: {...process.env, TERM: 'dumb', BUILD_FAIL: '', CI: '', INPUT_TTY: '1', OUTPUT_TTY: '1', ...scenario.env},
+      input: scenario.input || '', encoding: 'utf8', timeout: 5000
+    });
+    assert.equal(status, scenario.status || 0, stderr);
+    assert.equal(stderr.includes('[s/N]'), Boolean(scenario.ask), stderr);
+    assert.equal(stderr.includes('audio installed'), Boolean(scenario.audio), stderr);
+    assert.equal(stderr.includes('Responda sim ou não'), Boolean(scenario.retry), stderr);
+  }
+});
