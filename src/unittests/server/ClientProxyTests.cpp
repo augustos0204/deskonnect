@@ -24,6 +24,7 @@
 #include <QByteArray>
 #include <QTest>
 #include "deskflow/ipc/LayoutChannel.h"
+#include "deskflow/ipc/CoreIpcServer.h"
 
 namespace {
 
@@ -301,6 +302,55 @@ void ClientProxyTests::layoutNegotiation()
   stream->incoming = QByteArray::fromHex("7fffffff");
   QVERIFY(!peer.poll());
   deskonnect::layout::mailbox().snapshot = {};
+}
+
+void ClientProxyTests::sharedInputRequiresCurrentSessionGrant()
+{
+  static deskflow::core::ipc::CoreIpcServer ipc(nullptr);
+  struct Peer : ClientProxy1_0 {
+    using ClientProxy1_0::ClientProxy1_0;
+    using ClientProxy1_0::parseMessage;
+  };
+  using namespace deskonnect::input;
+  MockEventQueue events;
+  auto *stream = new CapturingStream;
+  Peer peer("Mini", stream, &events);
+  QList<Kind> received;
+  peer.sharedInput = [&](Input input) { received << input.kind; };
+  auto &snapshot = deskonnect::layout::mailbox().snapshot;
+  snapshot = {{"revision", "one"}};
+  auto parse = [&](const char *code) { return peer.parseMessage(reinterpret_cast<const uint8_t *>(code)); };
+  auto key = [&] {
+    stream->incoming = QByteArray::fromHex("05 00000061 00000000 001e 0000");
+    return parse("DKIN");
+  };
+  const QString offer = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  auto poll = [&](QJsonObject payload) {
+    const auto text = payload.isEmpty() ? QByteArray{} : deskonnect::layout::encode(payload).toLatin1();
+    auto size = qToBigEndian(quint32(text.size()));
+    stream->incoming = QByteArray(reinterpret_cast<const char *>(&size), 4) + text;
+    return parse("KMLQ");
+  };
+  peer.offerLayout("Mini", false);
+  QVERIFY(!key());
+  peer.offerLayout("Mini", true);
+  QVERIFY(poll({{"action", "identify"}, {"inputOffer", offer}}));
+  QVERIFY(key());
+  QVERIFY(received.isEmpty());
+  snapshot.insert("inputGrants", QJsonObject{{"another-session", offer}});
+  QVERIFY(poll({}));
+  QVERIFY(key());
+  QVERIFY(received.isEmpty());
+  snapshot.insert("inputGrants", QJsonObject{{peer.layoutSession(), offer}});
+  QVERIFY(poll({}));
+  QVERIFY(key());
+  QCOMPARE(received, (QList<Kind>{Granted, KeyDown}));
+  snapshot.remove("inputGrants");
+  QVERIFY(key()); // Even an in-flight event before the next poll must be dropped.
+  QCOMPARE(received.size(), 2);
+  QVERIFY(poll({}));
+  QCOMPARE(received.last(), Release);
+  snapshot = {};
 }
 
 QTEST_MAIN(ClientProxyTests)

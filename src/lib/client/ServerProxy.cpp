@@ -21,6 +21,7 @@
 #include "io/IStream.h"
 
 #include <cstring>
+#include "deskflow/SharedInputEvent.h"
 #include "deskflow/ipc/LayoutChannel.h"
 #include "deskflow/ipc/CoreIpc.h"
 
@@ -54,6 +55,7 @@ ServerProxy::ServerProxy(Client *client, deskflow::IStream *stream, IEventQueue 
 
 ServerProxy::~ServerProxy()
 {
+  setInputCapture(false);
   if (m_layoutTimer) {
     m_events->removeHandler(EventTypes::Timer, m_layoutTimer);
     m_events->deleteTimer(m_layoutTimer);
@@ -62,6 +64,48 @@ ServerProxy::~ServerProxy()
   setKeepAliveRate(-1.0);
   m_events->removeHandler(EventTypes::StreamInputReady, m_stream->getEventTarget());
   m_events->removeHandler(EventTypes::ClipboardSending, this);
+}
+
+void ServerProxy::setInputCapture(int devices)
+{
+  using namespace deskonnect::input;
+  const bool enabled = devices != 0;
+  if (devices == m_inputCapture) {
+    captureDevices.store(devices);
+    return;
+  }
+  captureDevices.store(devices);
+  if (!enabled) capturing.store(false);
+  if (!m_client->setSharedCapture(devices)) {
+    capturing.store(false);
+    captureDevices.store(0);
+    ipcSendToClient("inputCaptureFailed", {});
+    return;
+  }
+  m_inputCapture = devices;
+  auto target = m_client->getEventTarget();
+  if (enabled) {
+    m_events->addHandler(EventTypes::WaylandInputFrame, target, [this](const Event &e) {
+      if (!capturing.load()) return;
+      const auto &i = *static_cast<const Input *>(e.getData());
+      if (!(captureDevices.load() & deviceFor(i.kind))) return;
+      ProtocolUtil::writef(m_stream, packet, int(i.kind), i.x, i.y, i.button, i.mask);
+    });
+  } else {
+    m_events->removeHandler(EventTypes::WaylandInputFrame, target);
+  }
+  for (auto type : eventTypes) {
+    if (!enabled) {
+      m_events->removeHandler(type, target);
+      continue;
+    }
+    m_events->addHandler(type, target, [this](const Event &event) {
+      const auto input = fromEvent(event);
+      if (!capturing.load() || !(captureDevices.load() & deviceFor(input.kind))) return;
+      ProtocolUtil::writef(m_stream, packet, int(input.kind), input.x, input.y, input.button, input.mask);
+    });
+  }
+  capturing.store(enabled);
 }
 
 void ServerProxy::resetKeepAliveAlarm()
@@ -235,8 +279,23 @@ ServerProxy::ConnectionResult ServerProxy::parseMessage(const uint8_t *code)
       ipcSendToClient("screenSelector", deskonnect::layout::encode(map.value("selector").toObject()));
       return ConnectionResult::Okay;
     }
+    auto remote = map;
+    auto &box = deskonnect::layout::mailbox();
+    QString offer;
+    int devices;
+    { QMutexLocker lock(&box.mutex); offer = box.identity.value("inputOffer").toString(); devices = box.identity.value("offeredDevices").toInt(3) & 3; }
+    if (map.contains("inputLease")) {
+      if (m_inputCapture && !offer.isEmpty() && map.value("inputLease").toString() == offer) {
+        m_inputLease.start();
+        deskonnect::input::captureDevices.store(m_inputCapture & devices);
+      }
+      return ConnectionResult::Okay;
+    }
+    m_inputLease.start();
+    if (!m_client->canShareInput()) remote.remove("inputSupported");
+    setInputCapture(m_client->canShareInput() && !offer.isEmpty() && map.value("inputSupported").toBool() && map.value("inputGranted").toString() == offer ? devices & map.value("activeDevices").toInt(3) : 0);
     m_peerWantsIdentity = map.value("machineDetails").toBool();
-    ipcSendToClient("remoteLayout", QString::fromStdString(payload));
+    ipcSendToClient("remoteLayout", deskonnect::layout::encode(remote));
     return ConnectionResult::Okay;
   }
   using enum ConnectionResult;
@@ -799,6 +858,8 @@ void ServerProxy::setOptions()
       deskonnect::layout::takeMove();
       m_layoutTimer = m_events->newTimer(1.0, nullptr);
       m_events->addHandler(EventTypes::Timer, m_layoutTimer, [this](const auto &) {
+        if (m_inputCapture && (!deskonnect::input::capturing.load() || m_inputLease.hasExpired(4000)))
+          setInputCapture(false);
         auto move = deskonnect::layout::takeMove();
         if (move.isEmpty() && m_peerWantsIdentity) {
           auto &box = deskonnect::layout::mailbox();

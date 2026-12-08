@@ -84,6 +84,18 @@ summary { cursor: pointer; }
 .machine-info { position:absolute; top:1px; right:2px; padding:0; width:26px; height:26px; background:#131c3599; border:0; border-radius:50%; }
 .screen strong,.screen small { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; background:#131a32bd; border-radius:4px; padding:0 5px; }
 .screen strong { font-size:14px; }.screen small { font-size:11px; }
+.input-bubbles { position:absolute; z-index:1; bottom:calc(100% - 7px); right:1px; display:flex; gap:3px; }
+.input-bubbles { transform:scale(.76); transform-origin:right bottom; }
+.screen:is(:hover,:focus-within) .input-bubbles { transform:none; }
+@media (prefers-reduced-motion:no-preference) { .input-bubbles { transition:transform .12s ease-out; } }
+.input-bubbles button { width:26px; min-height:26px; padding:4px; border-radius:50%; color:#eff4ff; border:1px solid #8090ad; background:#243149; opacity:0; pointer-events:none; }
+.input-bubbles svg { display:block; width:100%; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.screen:is(:hover,:focus-within) .input-bubbles button,.input-bubbles button:is([data-status=active],[data-status=pending],[data-status=paused]) { opacity:1; pointer-events:auto; }
+.input-bubbles button[data-status=active] { background:#204d43; color:#b1ffdf; border-color:#85cbb6; }
+.input-bubbles button[data-status=pending] { background:#4c4025; color:#ffdf96; border-color:#e3c480; }
+.input-bubbles button[data-status=paused] { border-style:dashed; }
+.input-bubbles button:focus-visible { outline:2px solid white; outline-offset:2px; }
+@media (hover:none) { .input-bubbles { transform:none; } .input-bubbles button { opacity:1; pointer-events:auto; } }
 .screen[draggable=true] { cursor:grab; user-select:none; }.drag-source { opacity:.46; }
 .monitor-preview { position:absolute; pointer-events:none; z-index:1; width:var(--width); height:var(--height); background:#edeeff63; border-color:#e2e8fdad; }
 #machinePanel { position:absolute; right:10px; top:10px; z-index:2; width:min(295px,92%); max-height:calc(100% - 20px); overflow:auto; background-color:#202b43ed; padding:15px; border-radius:16px; }

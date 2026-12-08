@@ -7,6 +7,7 @@
  */
 
 #include "platform/OSXComputer.h"
+#include "deskflow/SharedInput.h"
 
 #include "arch/Arch.h"
 #include "arch/ArchException.h"
@@ -477,7 +478,7 @@ void OSXComputer::postMouseEvent(CGPoint &pos) const
   CGEventSetIntegerValueField(event, kCGMouseEventClickState, m_clickState);
 
   // Fix for sticky keys
-  CGEventFlags modifiers = m_keyState->getModifierStateAsOSXFlags();
+  CGEventFlags modifiers = static_cast<OSXKeyState *>(getKeyState())->getModifierStateAsOSXFlags();
   CGEventSetFlags(event, modifiers);
 
   // Set movement deltas to fix issues with certain 3D programs
@@ -496,6 +497,7 @@ void OSXComputer::postMouseEvent(CGPoint &pos) const
   CGEventSetDoubleValueField(event, kCGMouseEventDeltaX, deltaFX);
   CGEventSetDoubleValueField(event, kCGMouseEventDeltaY, deltaFY);
 
+  CGEventSetIntegerValueField(event, kCGEventSourceUserData, deskonnect::input::eventTag);
   CGEventPost(kCGHIDEventTap, event);
 
   CFRelease(event);
@@ -575,10 +577,11 @@ void OSXComputer::fakeMouseButton(ButtonID id, bool press)
   CGEventSetIntegerValueField(event, kCGMouseEventClickState, m_clickState);
 
   // Fix for sticky keys
-  CGEventFlags modifiers = m_keyState->getModifierStateAsOSXFlags();
+  CGEventFlags modifiers = static_cast<OSXKeyState *>(getKeyState())->getModifierStateAsOSXFlags();
   CGEventSetFlags(event, modifiers);
 
   m_buttonState.set(index, state);
+  CGEventSetIntegerValueField(event, kCGEventSourceUserData, deskonnect::input::eventTag);
   CGEventPost(kCGHIDEventTap, event);
 
   CFRelease(event);
@@ -633,9 +636,10 @@ void OSXComputer::fakeMouseWheel(ScrollDelta delta) const
     CGEventRef scrollEvent = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 2, delta.y, delta.x);
 
     // Fix for sticky keys
-    CGEventFlags modifiers = m_keyState->getModifierStateAsOSXFlags();
+    CGEventFlags modifiers = static_cast<OSXKeyState *>(getKeyState())->getModifierStateAsOSXFlags();
     CGEventSetFlags(scrollEvent, modifiers);
 
+    CGEventSetIntegerValueField(scrollEvent, kCGEventSourceUserData, deskonnect::input::eventTag);
     CGEventPost(kCGHIDEventTap, scrollEvent);
     CFRelease(scrollEvent);
   }
@@ -1077,8 +1081,21 @@ void OSXComputer::displayReconfigurationCallback(
   }
 }
 
-bool OSXComputer::onKey(CGEventRef event)
+bool OSXComputer::setSharedCapture(int enabled)
 {
+  if (!enabled) return true;
+  if (!canShareInput()) return false;
+  if (!m_sharedKeys) {
+    m_sharedKeys = std::make_unique<OSXKeyState>(m_events, AppUtil::instance().getKeyboardLayoutList(), false);
+    m_sharedKeys->updateKeyMap();
+    m_sharedKeys->updateKeyState();
+  }
+  return true;
+}
+
+bool OSXComputer::onKey(CGEventRef event, OSXKeyState *physical)
+{
+  auto *keysState = physical ? physical : m_keyState;
   CGEventType eventKind = CGEventGetType(event);
 
   // get the key and active modifiers
@@ -1089,9 +1106,9 @@ bool OSXComputer::onKey(CGEventRef event)
   // Special handling to track state of modifiers
   if (eventKind == kCGEventFlagsChanged) {
     // get old and new modifier state
-    KeyModifierMask oldMask = getActiveModifiers();
-    KeyModifierMask newMask = m_keyState->mapModifiersFromOSX(macMask);
-    m_keyState->handleModifierKeys(getEventTarget(), oldMask, newMask);
+    KeyModifierMask oldMask = keysState->getActiveModifiers();
+    KeyModifierMask newMask = keysState->mapModifiersFromOSX(macMask);
+    keysState->handleModifierKeys(getEventTarget(), oldMask, newMask);
 
     // if the current set of modifiers exactly matches a modifiers-only
     // hot key then generate a hot key down event.
@@ -1123,7 +1140,7 @@ bool OSXComputer::onKey(CGEventRef event)
 
   // check for hot key
   HotKeyToIDMap::const_iterator i =
-      m_hotKeyToIDMap.find(HotKeyItem(virtualKey, m_keyState->mapModifiersToCarbon(macMask) & 0xff00u));
+      m_hotKeyToIDMap.find(HotKeyItem(virtualKey, keysState->mapModifiersToCarbon(macMask) & 0xff00u));
   if (i != m_hotKeyToIDMap.end()) {
     uint32_t id = i->second;
 
@@ -1150,7 +1167,7 @@ bool OSXComputer::onKey(CGEventRef event)
   // map event to keys
   KeyModifierMask mask;
   OSXKeyState::KeyIDs keys;
-  KeyButton button = m_keyState->mapKeyFromEvent(keys, &mask, event);
+  KeyButton button = keysState->mapKeyFromEvent(keys, &mask, event);
   if (button == 0) {
     return false;
   }
@@ -1166,18 +1183,18 @@ bool OSXComputer::onKey(CGEventRef event)
 
   // update button state
   if (down) {
-    m_keyState->onKey(button, true, mask);
+    keysState->onKey(button, true, mask);
   } else if (up) {
-    if (!m_keyState->isKeyDown(button)) {
+    if (!keysState->isKeyDown(button)) {
       // up event for a dead key.  throw it away.
       return false;
     }
-    m_keyState->onKey(button, false, mask);
+    keysState->onKey(button, false, mask);
   }
 
   // send key events
   for (OSXKeyState::KeyIDs::const_iterator i = keys.begin(); i != keys.end(); ++i) {
-    m_keyState->sendKeyEvent(getEventTarget(), down, isRepeat, *i, sendMask, 1, button);
+    keysState->sendKeyEvent(getEventTarget(), down, isRepeat, *i, sendMask, 1, button);
   }
 
   return true;
@@ -1300,6 +1317,14 @@ void OSXComputer::updateButtons()
 
 IKeyState *OSXComputer::getKeyState() const
 {
+  if (m_isPrimary && deskonnect::input::injecting) {
+    if (!m_injectedKeys) {
+      m_injectedKeys = std::make_unique<OSXKeyState>(m_events, AppUtil::instance().getKeyboardLayoutList(), false);
+      m_injectedKeys->updateKeyMap();
+      m_injectedKeys->updateKeyState();
+    }
+    return m_injectedKeys.get();
+  }
   return m_keyState;
 }
 
@@ -1656,21 +1681,31 @@ bool OSXComputer::HotKeyItem::operator<(const HotKeyItem &x) const
 CGEventRef
 OSXComputer::handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
 {
-  // this fix is really screwing with the correct show/hide behavior. it
-  // should be tested better before reintroducing.
-  return event;
-
-  OSXComputer *computer = (OSXComputer *)refcon;
-  if (computer->m_cursorHidden && type == kCGEventMouseMoved) {
-
-    CGPoint pos = CGEventGetLocation(event);
-    if (pos.x != computer->m_xCenter || pos.y != computer->m_yCenter) {
-
-      LOG_DEBUG("show cursor on secondary, type=%d pos=%d,%d", type, pos.x, pos.y);
-      computer->showCursor();
-    }
+  if (!deskonnect::input::capturing.load()) return event;
+  if (type == kCGEventTapDisabledByTimeout) {
+    CGEventTapEnable(static_cast<OSXComputer *>(refcon)->m_eventTapPort, true);
+    return event;
   }
-  return event;
+  const bool key = type == kCGEventKeyDown || type == kCGEventKeyUp || type == kCGEventFlagsChanged;
+  if (!(deskonnect::input::captureDevices.load() & (key ? deskonnect::input::Keyboard : deskonnect::input::Mouse))) return event;
+  // Physical HID events originate in the kernel. Let posted events reach local apps.
+  if (!event || CGEventGetIntegerValueField(event, kCGEventSourceUserData) == deskonnect::input::eventTag ||
+      CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID) > 0) return event;
+  auto *computer = static_cast<OSXComputer *>(refcon);
+  switch (type) {
+  case kCGEventMouseMoved: case kCGEventLeftMouseDragged: case kCGEventRightMouseDragged: case kCGEventOtherMouseDragged:
+    computer->sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(
+        CGEventGetIntegerValueField(event, kCGMouseEventDeltaX), CGEventGetIntegerValueField(event, kCGMouseEventDeltaY)));
+    return nullptr;
+  case kCGEventLeftMouseDown: case kCGEventLeftMouseUp: case kCGEventRightMouseDown: case kCGEventRightMouseUp:
+  case kCGEventOtherMouseDown: case kCGEventOtherMouseUp: case kCGEventScrollWheel:
+    handleCGInputEvent(proxy, type, event, refcon);
+    return nullptr;
+  case kCGEventKeyDown: case kCGEventKeyUp: case kCGEventFlagsChanged:
+    computer->onKey(event, computer->m_sharedKeys.get());
+    return nullptr;
+  default: return event;
+  }
 }
 
 // Quartz event tap support
@@ -1678,6 +1713,7 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
 {
   OSXComputer *computer = (OSXComputer *)refcon;
 
+  if (event && CGEventGetIntegerValueField(event, kCGEventSourceUserData) == deskonnect::input::eventTag) return event;
   switch (type) {
   case kCGEventLeftMouseDown:
   case kCGEventRightMouseDown:

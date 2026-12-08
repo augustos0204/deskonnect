@@ -939,6 +939,11 @@ bool KeyState::fakeKeyUp(KeyButton serverID)
   return true;
 }
 
+bool KeyState::hasSyntheticKeys() const
+{
+  return std::any_of(std::begin(m_syntheticKeys), std::end(m_syntheticKeys), [](int n) { return n > 0; });
+}
+
 void KeyState::fakeAllKeysUp()
 {
   Keystrokes keys;

@@ -27,6 +27,9 @@
 #endif
 
 #include <QCoreApplication>
+#if WINAPI_LIBPORTAL && defined(__linux__)
+#include "platform/WaylandSharedInput.h"
+#endif
 #ifdef Q_OS_MACOS
 #include "platform/OSXCocoaApp.h"
 #endif
@@ -36,6 +39,7 @@
 #include <QTextStream>
 #include <QThread>
 
+#include <memory>
 #include <string_view>
 
 void qtMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
@@ -122,6 +126,18 @@ static int runCore(int argc, char **argv)
   Log log;
   qInstallMessageHandler(qtMessageHandler);
 
+#if WINAPI_LIBPORTAL && defined(__linux__)
+  if (argc == 2 && std::string_view(argv[1]) == "--wayland-client-input") {
+    int result = 1;
+    std::unique_ptr<QThread> capture(QThread::create([&result] { result = deskflow::runWaylandInputCapture(); }));
+    QObject::connect(capture.get(), &QThread::finished, &app, &QCoreApplication::quit);
+    capture->start();
+    app.exec();
+    capture->wait();
+    return result;
+  }
+#endif
+
   CoreArgParser parser(QCoreApplication::arguments());
 
   // Print any parser errors
@@ -168,6 +184,10 @@ static int runCore(int argc, char **argv)
   if (auto *server = dynamic_cast<ServerApp *>(coreApp))
     QObject::connect(ipcServer, &deskflow::core::ipc::CoreIpcServer::layoutReloadRequested, server,
                      &ServerApp::requestLayoutReload, Qt::DirectConnection);
+  QObject::connect(ipcServer, &deskflow::core::ipc::CoreIpcServer::inputsPaused, coreApp, [&events](int mask) {
+    if (mask & 1) events.addEvent(Event(EventTypes::ServerMousePaused, events.getSystemTarget()));
+    if (mask & 2) events.addEvent(Event(EventTypes::ServerKeyboardPaused, events.getSystemTarget()));
+  }, Qt::DirectConnection);
   ipcServer->listen();
 
   QThread coreThread;

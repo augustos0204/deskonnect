@@ -34,6 +34,8 @@
 #include <algorithm>
 #include <array>
 #endif
+#include <QScopedValueRollback>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -71,6 +73,16 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
     clipboard.m_clipboardData = clipboard.m_clipboard.marshall();
   }
 
+  // A pause releases only the keys or buttons held by the server itself.
+  m_events->addHandler(EventTypes::ServerMousePaused, m_events->getSystemTarget(), [this](const Event &) {
+    releaseInputs(m_primaryClient, nullptr, deskonnect::input::Mouse);
+  });
+  m_events->addHandler(EventTypes::ServerKeyboardPaused, m_events->getSystemTarget(), [this](const Event &) {
+    releaseInputs(m_primaryClient, nullptr, deskonnect::input::Keyboard);
+    for (const auto &[targetButton, key] : m_broadcastKeys)
+      targetButton.first->keyUp(key, 0, targetButton.second);
+    m_broadcastKeys.clear();
+  });
   // install event handlers
   m_events->addHandler(EventTypes::Timer, this, [this](const auto &) { handleSwitchWaitTimeout(); });
   m_events->addHandler(EventTypes::KeyStateKeyDown, m_inputFilter, [this](const auto &e) { handleKeyDownEvent(e); });
@@ -171,6 +183,8 @@ Server::~Server()
   m_events->removeHandler(EventTypes::ServerSelectorPress, m_inputFilter);
   m_events->removeHandler(EventTypes::ServerSelectorRelease, m_inputFilter);
   m_events->removeHandler(EventTypes::PrimaryComputerHotkeyDown, m_inputFilter);
+  m_events->removeHandler(EventTypes::ServerMousePaused, m_events->getSystemTarget());
+  m_events->removeHandler(EventTypes::ServerKeyboardPaused, m_events->getSystemTarget());
   // remove event handlers and timers
   using enum EventTypes;
   m_events->removeHandler(KeyStateKeyDown, m_inputFilter);
@@ -300,6 +314,8 @@ void Server::adoptClient(BaseClientProxy *client)
   if (!product.isEmpty())
     ipcSendToClient("clientProduct", deskonnect::layout::encode({{"peer", QString::fromStdString(getName(client))}, {"product", product}}));
 
+  if (auto *peer = dynamic_cast<ClientProxy1_0 *>(client); peer && m_computer->canShareInput())
+    peer->sharedInput = [this, client](auto input) { routeInput(client, input); };
   // send configuration options to client
   sendOptions(client);
 
@@ -517,6 +533,15 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
     // cut over
     finishSelector(false);
     auto *source = m_active;
+    // Release the old target before carrying held modifiers into the new one.
+    std::vector<std::pair<BaseClientProxy *, deskonnect::input::Input>> modifiers;
+    for (const auto &[owner, held] : m_heldInputs) {
+      if (held.target == source && held.input.kind == deskonnect::input::KeyDown &&
+          ((held.input.x >= kKeyShift_L && held.input.x <= kKeyHyper_R &&
+            held.input.x != kKeyCapsLock && held.input.x != kKeyShiftLock) || held.input.x == kKeyAltGr))
+        modifiers.emplace_back(std::get<0>(owner), held.input);
+    }
+    releaseInputs(nullptr, source);
     m_active = dst;
     publishFocus();
 
@@ -525,6 +550,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
 
     // enter new computer
     m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);
+    for (auto &[owner, input] : modifiers) routeInput(owner, input);
     if (crossing != Direction::NoDirection) {
       const char *edge = crossing == Direction::Left ? "right" : crossing == Direction::Right ? "left" :
                          crossing == Direction::Top ? "bottom" : "top";
@@ -1275,6 +1301,7 @@ void Server::handleClipboardChanged(const Event &event, BaseClientProxy *client)
 
 void Server::handleKeyDownEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Keyboard)) return;
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
   if (m_selectorTimer && m_selectedComputer.empty() &&
       !(info->m_key >= kKeyShift_L && info->m_key <= kKeyHyper_R)) finishSelector(false);
@@ -1284,12 +1311,14 @@ void Server::handleKeyDownEvent(const Event &event)
 
 void Server::handleKeyUpEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Keyboard)) return;
   auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
   onKeyUp(info->m_key, info->m_mask, info->m_button, info->m_computers.c_str());
 }
 
 void Server::handleKeyRepeatEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Keyboard)) return;
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
   auto lang = AppUtil::instance().getCurrentLanguageCode();
   onKeyRepeat(info->m_key, info->m_mask, info->m_count, info->m_button, lang);
@@ -1297,30 +1326,35 @@ void Server::handleKeyRepeatEvent(const Event &event)
 
 void Server::handleButtonDownEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Mouse)) return;
   const auto *info = static_cast<IPlatformComputer::ButtonInfo *>(event.getData());
   onMouseDown(info->m_button);
 }
 
 void Server::handleButtonUpEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Mouse)) return;
   const auto *info = static_cast<IPlatformComputer::ButtonInfo *>(event.getData());
   onMouseUp(info->m_button);
 }
 
 void Server::handleMotionPrimaryEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Mouse)) return;
   const auto *info = static_cast<IPlatformComputer::MotionInfo *>(event.getData());
   onMouseMovePrimary(info->m_x, info->m_y);
 }
 
 void Server::handleMotionSecondaryEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Mouse)) return;
   const auto *info = static_cast<IPlatformComputer::MotionInfo *>(event.getData());
   onMouseMoveSecondary(info->m_x, info->m_y);
 }
 
 void Server::handleWheelEvent(const Event &event)
 {
+  if (!(deskonnect::input::localDevices.load() & deskonnect::input::Mouse)) return;
   const auto *info = static_cast<IPlatformComputer::WheelInfo *>(event.getData());
   onMouseWheel(info->m_xDelta, info->m_yDelta);
 }
@@ -1693,14 +1727,144 @@ void Server::onScreensaver(bool activated)
   }
 }
 
+KeyModifierMask Server::sharedModifiers() const
+{
+  KeyModifierMask mask = 0;
+  for (const auto &[source, held] : m_heldInputs) {
+    if (held.input.kind != deskonnect::input::KeyDown) continue;
+    switch (held.input.x) {
+    case kKeyShift_L: case kKeyShift_R: mask |= KeyModifierShift; break;
+    case kKeyControl_L: case kKeyControl_R: mask |= KeyModifierControl; break;
+    case kKeySuper_L: case kKeySuper_R: mask |= KeyModifierSuper; break;
+    case kKeyMeta_L: case kKeyMeta_R: mask |= KeyModifierMeta; break;
+    case kKeyAlt_L: case kKeyAlt_R: mask |= KeyModifierAlt; break;
+    case kKeyAltGr: mask |= KeyModifierAltGr; break;
+    }
+  }
+  return mask;
+}
+
+void Server::deliverInput(BaseClientProxy *target, deskonnect::input::Input input, bool physical, const std::string &lang, int count)
+{
+  using namespace deskonnect::input;
+  auto &local = *m_computer;
+  bool primary = target == m_primaryClient;
+  if (primary && physical) return; // The server OS already received its own hardware event.
+  const auto localModifiers = (localDevices.load() & Keyboard) ? local.getActiveModifiers() : 0;
+  const auto mask = input.mask | sharedModifiers() | localModifiers;
+  QScopedValueRollback<bool> tag(injecting, primary);
+  switch (input.kind) {
+  case Press: primary ? local.mouseDown(input.button) : target->mouseDown(input.button); break;
+  case Lift: primary ? local.mouseUp(input.button) : target->mouseUp(input.button); break;
+  case Wheel: primary ? local.mouseWheel(input.x, input.y) : target->mouseWheel(input.x, input.y); break;
+  case KeyDown: primary ? local.keyDown(input.x, mask, input.button, "") : target->keyDown(input.x, mask, input.button, lang); break;
+  case KeyUp: primary ? local.keyUp(input.x, mask, input.button) : target->keyUp(input.x, mask, input.button); break;
+  case Repeat: primary ? local.keyRepeat(input.x, mask, 1, input.button, "") : target->keyRepeat(input.x, mask, count, input.button, lang); break;
+  default: break;
+  }
+}
+
+void Server::releaseInputs(BaseClientProxy *source, BaseClientProxy *target, int devices)
+{
+  using namespace deskonnect::input;
+  for (auto it = m_heldInputs.begin(); it != m_heldInputs.end();) {
+    auto current = it++;
+    auto owner = std::get<0>(current->first);
+    if ((devices & deviceFor(current->second.input.kind)) && (!source || owner == source) && (!target || current->second.target == target)) {
+      auto input = current->second.input;
+      input.kind = input.kind == Press ? Lift : KeyUp;
+      routeInput(owner, input);
+    }
+  }
+}
+
+void Server::routeInput(BaseClientProxy *source, deskonnect::input::Input input, const std::string &lang, int count)
+{
+  using namespace deskonnect::input;
+  if (input.kind == Granted) {
+    if (m_inputSources.empty() && m_active == m_primaryClient) m_primaryClient->getCursorPos(m_x, m_y);
+    m_inputSources.insert(source);
+    receiving.store(true);
+    return;
+  }
+  if (input.kind == PauseDevices) { releaseInputs(source, nullptr, input.x); return; }
+  if (input.kind == Release) {
+    m_inputSources.erase(source);
+    releaseInputs(source, nullptr);
+    receiving.store(!m_inputSources.empty());
+    return;
+  }
+  if (input.kind == Motion || input.kind == Wheel) {
+    input.x = std::clamp(input.x, -32767, 32767);
+    input.y = std::clamp(input.y, -32767, 32767);
+    if (input.kind == Wheel) deliverInput(m_active, input);
+    else if (m_active != m_primaryClient) onMouseMoveSecondary(input.x, input.y);
+    else {
+      int32_t x = m_x, y = m_y, ax, ay, w, h;
+      m_primaryClient->getShape(ax, ay, w, h);
+      if (w < 1 || h < 1) return;
+      x = std::clamp(x + input.x, ax, ax + w - 1);
+      y = std::clamp(y + input.y, ay, ay + h - 1);
+      if (!onMouseMovePrimary(x, y)) {
+        QScopedValueRollback<bool> tag(injecting, true);
+        m_computer->mouseMove(x, y);
+      }
+    }
+    return;
+  }
+  const bool key = input.kind == KeyDown || input.kind == KeyUp || input.kind == Repeat;
+  if (!input.button || input.button >= (key ? IKeyState::s_numButtons : NumButtonIDs)) return;
+  const SourceButton identity{source, key, input.button};
+  auto held = m_heldInputs.find(identity);
+  if (input.kind == Press || input.kind == KeyDown) {
+    if (held != m_heldInputs.end() || (key && (input.x < 1 || input.x > 0x10ffff))) return;
+    uint16_t output = input.button;
+    // Equal keys/buttons from different sources share one down/up pair at the destination.
+    for (const auto &[owner, other] : m_heldInputs) {
+      if (other.target == m_active && other.input.kind == input.kind &&
+          (key ? other.input.x == input.x : other.input.button == input.button)) {
+        m_heldInputs.emplace(identity, HeldInput{m_active, input, other.outputButton});
+        return;
+      }
+    }
+    if (key) {
+      // Allocate from the top of the receiver's key map for remote sources.
+      for (output = source == m_primaryClient ? input.button : IKeyState::s_numButtons - 1; output > 0; --output) {
+        if (std::none_of(m_heldInputs.begin(), m_heldInputs.end(), [&](const auto &e) {
+              return e.second.target == m_active && e.second.input.kind == KeyDown && e.second.outputButton == output;
+            })) break;
+      }
+      if (!output) return;
+    }
+    m_heldInputs.emplace(identity, HeldInput{m_active, input, output});
+    input.button = output;
+    deliverInput(m_active, input, source == m_primaryClient, lang, count);
+  } else if (held != m_heldInputs.end()) {
+    auto saved = held->second;
+    if (input.kind != Repeat) {
+      m_heldInputs.erase(held);
+      if (std::any_of(m_heldInputs.begin(), m_heldInputs.end(), [&](const auto &other) {
+            return other.second.target == saved.target && other.second.input.kind == saved.input.kind &&
+                   other.second.outputButton == saved.outputButton;
+          })) return;
+    }
+    input.button = saved.outputButton;
+    input.x = saved.input.x;
+    deliverInput(saved.target, input, source == m_primaryClient, lang, count);
+  }
+}
+
 void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang, const char *computers)
 {
   LOG_VERBOSE("onKeyDown id=%d mask=0x%04x button=0x%04x lang=%s", id, mask, button, lang.c_str());
   assert(m_active != nullptr);
 
+  mask |= sharedModifiers();
   // relay
   if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
-    m_active->keyDown(id, mask, button, lang);
+    if (m_active != m_primaryClient && button && button < IKeyState::s_numButtons)
+      routeInput(m_primaryClient, {deskonnect::input::KeyDown, int32_t(id), 0, button, uint16_t(mask)}, lang);
+    else m_active->keyDown(id, mask, button, lang);
   } else {
     if (!computers && m_keyboardBroadcasting) {
       computers = m_keyboardBroadcastingComputers.c_str();
@@ -1711,6 +1875,7 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
     for (ClientList::const_iterator index = m_clients.begin(); index != m_clients.end(); ++index) {
       if (IKeyState::KeyInfo::contains(computers, index->first)) {
         index->second->keyDown(id, mask, button, lang);
+        m_broadcastKeys[{index->second, button}] = id;
       }
     }
   }
@@ -1723,7 +1888,9 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
 
   // relay
   if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
-    m_active->keyUp(id, mask, button);
+    if (m_heldInputs.contains({m_primaryClient, true, button}))
+      routeInput(m_primaryClient, {deskonnect::input::KeyUp, int32_t(id), 0, button, uint16_t(mask)});
+    else m_active->keyUp(id, mask, button);
   } else {
     if (!computers && m_keyboardBroadcasting) {
       computers = m_keyboardBroadcastingComputers.c_str();
@@ -1734,6 +1901,7 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
     for (ClientList::const_iterator index = m_clients.begin(); index != m_clients.end(); ++index) {
       if (IKeyState::KeyInfo::contains(computers, index->first)) {
         index->second->keyUp(id, mask, button);
+        m_broadcastKeys.erase({index->second, button});
       }
     }
   }
@@ -1748,7 +1916,9 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
   assert(m_active != nullptr);
 
   // relay
-  m_active->keyRepeat(id, mask, count, button, lang);
+  if (m_heldInputs.contains({m_primaryClient, true, button}))
+    routeInput(m_primaryClient, {deskonnect::input::Repeat, int32_t(id), 0, button, uint16_t(mask)}, lang, count);
+  else m_active->keyRepeat(id, mask | sharedModifiers(), count, button, lang);
 }
 
 void Server::onMouseDown(ButtonID id)
@@ -1757,7 +1927,8 @@ void Server::onMouseDown(ButtonID id)
   assert(m_active != nullptr);
 
   // relay
-  m_active->mouseDown(id);
+  if (m_active != m_primaryClient && id && id < NumButtonIDs) routeInput(m_primaryClient, {deskonnect::input::Press, 0, 0, id});
+  else m_active->mouseDown(id);
 }
 
 void Server::onMouseUp(ButtonID id)
@@ -1766,7 +1937,8 @@ void Server::onMouseUp(ButtonID id)
   assert(m_active != nullptr);
 
   // relay
-  m_active->mouseUp(id);
+  if (m_heldInputs.contains({m_primaryClient, false, id})) routeInput(m_primaryClient, {deskonnect::input::Lift, 0, 0, id});
+  else m_active->mouseUp(id);
 }
 
 bool Server::onMouseMovePrimary(int32_t x, int32_t y)
@@ -2103,6 +2275,12 @@ bool Server::removeClient(BaseClientProxy *client)
   m_events->removeHandler(ClipboardGrabbed, client->getEventTarget());
   m_events->removeHandler(ClipboardChanged, client->getEventTarget());
 
+  m_inputSources.erase(client);
+  std::erase_if(m_broadcastKeys, [client](const auto &entry) { return entry.first.first == client; });
+  releaseInputs(client, nullptr);
+  releaseInputs(nullptr, client);
+  deskonnect::input::receiving.store(!m_inputSources.empty());
+  if (auto *peer = dynamic_cast<ClientProxy1_0 *>(client)) peer->sharedInput = {};
   // remove from list
   if (m_selectedComputer == getName(client) || client == m_active) finishSelector(false);
   m_clients.erase(getName(client));

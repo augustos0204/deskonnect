@@ -25,9 +25,11 @@ public:
   static CoreIpcServer &instance();
 
 Q_SIGNALS:
+  void inputsPaused(int devices);
   void layoutReloadRequested(const QString &id);
 
 private:
+  QLocalSocket *m_inputController = nullptr;
   void processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts) override;
 };
 

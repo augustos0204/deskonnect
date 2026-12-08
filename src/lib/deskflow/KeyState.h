@@ -62,6 +62,7 @@ public:
   bool fakeKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang) override;
   bool fakeKeyUp(KeyButton button) override;
   void fakeAllKeysUp() override;
+  bool hasSyntheticKeys() const;
   bool fakeMediaKey(KeyID id) override;
 
   bool isKeyDown(KeyButton) const override;

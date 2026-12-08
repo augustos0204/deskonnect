@@ -406,6 +406,55 @@ $("requestManager").addEventListener("click", async () => {
   try { await invoke("control", {request:{action:"requestManager", id:waitingId}}); }
   catch (error) { finishMove(String(error)); }
 });
+const inputSymbols = {
+  mouse:'<rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 5v4"/>',
+  keyboard:'<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8"/>',
+  permission:'<path d="M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5z"/><path d="m8 11 3 3 5-6"/>'
+};
+function drawInputButtons(screen, piece, s, server, remote) {
+  const entry = server && !piece.local && Object.entries(s.inputOffers || {}).find(([,v]) => v.peer === piece.name);
+  const [session, offer] = entry || [];
+  const ownServer = server && piece.local && s.process === "Started";
+  const ownClient = !server && piece.local && remote?.inputSupported;
+  const approved = offer ? s.inputGrants?.[session] === offer.offer : !!s.inputOffer && remote?.inputGranted === s.inputOffer;
+  let group = screen.querySelector(".input-bubbles");
+  if (!ownServer && !ownClient && !offer) { group?.remove(); return; }
+  if (!group) {
+    group = document.createElement("div"); group.className = "input-bubbles";
+    group.addEventListener("pointerdown", () => { screen.draggable = false; });
+    group.addEventListener("pointerleave", () => { screen.draggable = !!deskModel.editable && deskModel.pieces.length > 1; });
+    screen.append(group);
+  }
+  function button(key, label, pressed, status, request) {
+    let node = group.querySelector('[data-input="' + key + '"]');
+    if (!node) {
+      node = document.createElement("button"); node.type = "button"; node.dataset.input = key;
+      node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + inputSymbols[key] + '</svg>';
+      group.append(node);
+    }
+    node.title = label; node.setAttribute("aria-label", label);
+    node.setAttribute("aria-pressed", String(pressed)); node.dataset.status = status;
+    node.disabled = !request; node.onclick = request ? () => send(request) : null;
+  }
+  if (offer) {
+    button("permission", t(approved ? "Revogar mouse e teclado de {name}" : "Permitir mouse e teclado de {name}", {name:piece.name}),
+      approved, approved ? "permission" : "pending",
+      {action:"grantInput", session, offer:offer.offer, enabled:!approved});
+  }
+  for (const [key, device, name] of [["mouse",1,t("Mouse")],["keyboard",2,t("Teclado")]]) {
+    const offered = !!((offer ? offer.devices ?? 3 : s.offeredDevices ?? (s.inputOffer ? 3 : 0)) & device);
+    const selected = !!((ownServer ? s.localDevices ?? 3 : offer ? s.inputMasks?.[session] ?? 3 : remote?.activeDevices ?? 3) & device);
+    const on = selected && (ownServer || approved && offered);
+    const status = on ? "active" : offered && !approved && !ownServer ? "pending" : ownServer || offered ? "paused" : "idle";
+    const request = ownServer ? {action:"inputDevice", local:true, device, enabled:!on} :
+      ownClient ? {action:"offerInput", device, enabled:!offered} :
+      offered && approved ? {action:"inputDevice", session, offer:offer.offer, device, enabled:!on} : null;
+    const state = {active:"Habilitado para transmitir",pending:"Aguardando aprovação",paused:"Pausado",idle:"Não oferecido"}[status];
+    const actionLabel = ownClient ? (offered ? "Retirar oferta" : "Oferecer") : on ? "Pausar" : "Ativar";
+    const label = [name, t(state), ...(request ? [t(actionLabel)] : [])].join(" · ");
+    button(key, label, ownClient ? offered : on, status, request);
+  }
+}
 function drawDesk(s) {
   const server = s.mode === "server" && mode() === "server";
   const remote = !server && s.mode === "client" && s.connection === "Connected" &&
@@ -434,6 +483,10 @@ function drawDesk(s) {
   if (!pieces.some(piece => piece.local)) {
     const column = pieces.reduce((right, piece) => Math.max(right, piece.column + 1), 0);
     pieces.push({name:s.name, local:true, column, row:0});
+  }
+  if (server && s.externalConfig) {
+    for (const name of s.clients || []) if (!pieces.some(p => p.name === name))
+      pieces.push({name, local:false, column:pieces.length, row:0});
   }
   const left = Math.min(...pieces.map(piece => piece.column));
   const top = Math.min(...pieces.map(piece => piece.row));
@@ -468,6 +521,7 @@ function drawDesk(s) {
     const focused = s.focus?.computer === piece.name;
     if (sameCards) {
       const node = nodes.get(piece.name);
+      drawInputButtons(node, piece, s, server, remote);
       node.dataset.focused = String(focused);
       node.querySelector("strong").textContent = displayName;
       node.querySelector("small").textContent = label;
@@ -500,6 +554,7 @@ function drawDesk(s) {
     });
     if (editable && pieces.length > 1) enableMove(screen, piece);
     screen.append(osIcon(info(piece).os), productIcon(info(piece).product), details, name, state);
+    drawInputButtons(screen, piece, s, server, remote);
     map.append(screen); nodes.set(piece.name,screen);
   }
   if (oldRects.size && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {

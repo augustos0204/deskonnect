@@ -166,6 +166,8 @@ public:
   //@}
 
   // IComputer overrides
+  bool canShareInput() const;
+  bool setSharedCapture(int enabled);
   void *getEventTarget() const final;
   bool getClipboard(ClipboardID id, IClipboard *) const override;
   void getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const override;

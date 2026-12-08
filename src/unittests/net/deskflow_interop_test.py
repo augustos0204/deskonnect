@@ -32,15 +32,15 @@ def wait_for(process, log, message):
 
 
 @contextlib.contextmanager
-def run(core, mode, profile, env, navigation=False):
+def run(core, mode, profile, env, navigation=False, legacy_args=None):
     log = profile.with_suffix(".log")
     # Both endpoints simulate separate machines inside one IPC namespace.
     args = ["xvfb-run", "-a"]
-    if navigation and mode == "server":
+    if navigation:
         # Capture only this fixture's DISPLAY and cookie. Never drive the host desktop.
         args.extend(["sh", "-c", 'printf "%s\\n" "$DISPLAY" "$XAUTHORITY" > "$1"; shift; exec "$@"',
                      "test-display", str(profile.with_suffix(".display"))])
-    args.extend([str(core), mode, "--new-instance", "--settings", str(profile)])
+    args.extend([str(core), *(legacy_args or [mode, "--new-instance", "--settings", str(profile)])])
     with log.open("w") as output:
         process = subprocess.Popen(args, stdout=output, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         try:
@@ -205,6 +205,35 @@ x11.XCloseDisplay(display)
                 assert abs(ripple["x"] - width//2) < 2, ripple
 
 
+def check_received_input(server_profile, client_profile):
+    def display_env(profile):
+        display, cookie = profile.with_suffix(".display").read_text().splitlines()
+        return dict(os.environ, DISPLAY=display, XAUTHORITY=cookie)
+
+    source, destination = display_env(server_profile), display_env(client_profile)
+    def drive(*args):
+        subprocess.run(["xdotool", *args], env=source, check=True, timeout=3)
+
+    deadline = time.monotonic() + 4
+    while "entering computer" not in client_profile.with_suffix(".log").read_text() and time.monotonic() < deadline:
+        time.sleep(.05)
+    for down in (True, False):
+        drive("keydown" if down else "keyup", "a")
+        drive("mousedown" if down else "mouseup", "1")
+        expected = b"down" if down else b"up"
+        for _ in range(40):
+            def received(device, item):
+                result = subprocess.check_output(["xinput", "query-state", "Virtual core XTEST " + device], env=destination)
+                return item + b"=" + expected in result
+            if received("keyboard", b"key[38]") and received("pointer", b"button[1]"):
+                break
+            time.sleep(.05)
+        else:
+            raise AssertionError(f"Conventional client did not receive keyboard and mouse {expected!r}\n"
+                                 + server_profile.with_suffix(".log").read_text()[-3000:]
+                                 + client_profile.with_suffix(".log").read_text()[-2000:])
+
+
 def tls_identity(directory, name):
     cert = directory / "cert.pem"
     key = directory / "key.pem"
@@ -217,7 +246,7 @@ def tls_identity(directory, name):
     return identity, hashlib.sha256(der).hexdigest().upper()
 
 
-def connect(server, client, protocol, tls=False, navigation=False):
+def connect(server, client, protocol, tls=False, navigation=False, shared_input=False, wayland_check=None, receive_input=False):
     with tempfile.TemporaryDirectory(prefix="deskonnect-interop-") as directory:
         root = Path(directory)
         env = dict(os.environ, XDG_CONFIG_HOME=directory, XDG_STATE_HOME=directory, TMPDIR=directory,
@@ -239,6 +268,9 @@ def connect(server, client, protocol, tls=False, navigation=False):
                              "  keystroke(Control+Alt+Right) = switchToNextScreen()\n"
                              "  keystroke(Control+Alt+Up) = lockCursorToScreen(toggle)\n"
                              "  keystroke(Control+Super) = chooseScreen()\nend\n")
+        if receive_input:
+            with layout.open("a") as output:
+                output.write("section: options\n  connect(TestClient) = switchToScreen(TestClient)\nend\n")
         server_dir, client_dir = root / "server", root / "client"
         for directory in (server_dir, client_dir):
             (directory / "tls").mkdir(parents=True)
@@ -260,10 +292,13 @@ def connect(server, client, protocol, tls=False, navigation=False):
         client_profile = client_dir / "client.ini"
         client_profile.write_text(f"[core]\ncomputerName=TestClient\n{client_settings}[client]\nremoteHost=127.0.0.1\n")
 
-        with run(server, "server", server_profile, env, navigation) as (server_process, server_log):
+        legacy = ["-f", "--name", "TestServer", "--address", f"127.0.0.1:{port}", "--config", str(layout)] if server.name == "synergys" else None
+        with run(server, "server", server_profile, env, navigation or shared_input or wayland_check or receive_input, legacy) as (server_process, server_log):
             wait_for(server_process, server_log, "started server, waiting for clients")
             client_env = dict(env, TMPDIR=str(client_dir)) if server == client else env
-            with run(client, "client", client_profile, client_env) as (client_process, client_log):
+            if wayland_check:
+                client_env["XDG_SESSION_TYPE"] = "wayland"
+            with run(client, "client", client_profile, client_env, shared_input or receive_input) as (client_process, client_log):
                 wait_for(client_process, client_log, "connected to server")
                 wait_for(server_process, server_log, 'client "TestClient" has connected')
                 if tls:
@@ -271,6 +306,13 @@ def connect(server, client, protocol, tls=False, navigation=False):
                     wait_for(client_process, client_log, server_fp)
                 if server.name == "deskonnect-core":
                     check_live_move(root, layout, port)
+                if wayland_check:
+                    wayland_check(root, server_profile, client_profile)
+                if receive_input:
+                    check_received_input(server_profile, client_profile)
+                if shared_input:
+                    from shared_input_x11 import check_shared_input
+                    check_shared_input(root, server_profile, client_profile)
                 if navigation and server == client:
                     check_remote_selector(root, server_profile, client_dir)
                 elif navigation:
@@ -281,6 +323,12 @@ def connect(server, client, protocol, tls=False, navigation=False):
 if __name__ == "__main__":
     assert shutil.which("xvfb-run"), "Install Xvfb and xauth on the test host"
     fork, upstream = (Path(arg).resolve(strict=True) for arg in sys.argv[1:3])
+    if sys.argv[3:] == ["--receive-input"]:
+        connect(upstream, fork, "synergy", receive_input=True)
+        sys.exit(0)
+    if sys.argv[3:] == ["--shared-input"]:
+        connect(fork, fork, "synergy", tls=True, shared_input=True)
+        sys.exit(0)
     if sys.argv[3:] == ["--navigation"]:
         assert shutil.which("xdotool"), "Install xdotool to drive the isolated Xvfb display"
         connect(fork, upstream, "synergy", navigation=True)

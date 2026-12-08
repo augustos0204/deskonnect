@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "deskflow/SharedInput.h"
 #include "platform/MSWindowsDesks.h"
 
 #include "arch/Arch.h"
@@ -89,7 +90,8 @@ static void send_keyboard_input(WORD wVk, WORD wScan, DWORD dwFlags)
   inp.ki.wScan = wScan;
   inp.ki.dwFlags = dwFlags & 0xF;
   inp.ki.time = 0;
-  inp.ki.dwExtraInfo = 0;
+  inp.ki.dwExtraInfo = (wVk == DESKFLOW_HOOK_FAKE_INPUT_VIRTUAL_KEY && wScan == DESKFLOW_HOOK_FAKE_INPUT_SCANCODE)
+                           ? 0 : deskonnect::input::eventTag;
   SendInput(1, &inp, sizeof(inp));
 }
 
@@ -102,7 +104,7 @@ static void send_mouse_input(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData)
   inp.mi.dy = dy;
   inp.mi.mouseData = dwData;
   inp.mi.time = 0;
-  inp.mi.dwExtraInfo = 0;
+  inp.mi.dwExtraInfo = deskonnect::input::eventTag;
   SendInput(1, &inp, sizeof(inp));
 }
 

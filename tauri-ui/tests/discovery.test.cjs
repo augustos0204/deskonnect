@@ -618,3 +618,32 @@ test("todas as traduções mantêm os parâmetros e as janelas auxiliares acompa
     } finally { page.window.close(); }
   }
 });
+
+test("oferta e revogação de entradas acompanham a sessão negociada", async t => {
+  const {page, doc, callbacks, calls, profile} = await desktop(() => ({}));
+  t.after(() => page.window.close());
+  const draw = value => callbacks["desktop-update"]({payload:{type:"state", value}});
+  const map = {revision:"1", screens:[], inputSupported:true};
+  draw({...profile, connection:"Connected", remoteMap:map});
+  const device = (card, name) => doc.querySelectorAll(".screen")[card]?.querySelector('[data-input="' + name + '"]');
+  device(0,"mouse").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"offerInput", device:1, enabled:true});
+  draw({...profile, connection:"Connected", remoteMap:{...map, inputGranted:"id", activeDevices:1}, inputOffer:"id", offeredDevices:1});
+  assert.equal(device(0,"mouse").getAttribute("aria-pressed"), "true");
+  assert.equal(device(0,"keyboard").getAttribute("aria-pressed"), "false");
+  draw({...profile, connection:"Connected", remoteMap:{revision:"1", screens:[]}});
+  assert.equal(device(0,"keyboard"), null);
+  const server = {...profile, process:"Started", mode:"server", clients:["Mini"], externalConfig:true,
+    inputOffers:{s:{peer:"Mini",offer:"id",devices:3}}};
+  draw(server);
+  assert.equal(device(1,"mouse").disabled, true);
+  device(1,"permission").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"grantInput",session:"s",offer:"id",enabled:true});
+  draw({...server,inputGrants:{s:"id"},inputMasks:{s:2},localDevices:1});
+  assert.equal(device(1,"mouse").getAttribute("aria-pressed"), "false");
+  assert.equal(device(1,"keyboard").getAttribute("aria-pressed"), "true");
+  device(1,"mouse").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"inputDevice",session:"s",offer:"id",device:1,enabled:true});
+  device(0,"mouse").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"inputDevice",local:true,device:1,enabled:false});
+});

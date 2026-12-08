@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <QElapsedTimer>
+
 #include <QJsonObject>
 
 #include "common/Enums.h"
@@ -75,6 +77,9 @@ protected:
 
 private:
   // if compressing mouse motion then send the last motion now
+  QElapsedTimer m_inputLease;
+  int m_inputCapture = 0;
+  void setInputCapture(int devices);
   void flushCompressedMouse();
 
   void sendInfo(const ClientInfo &);

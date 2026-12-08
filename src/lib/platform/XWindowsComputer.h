@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <array>
+#include <optional>
+
 #include "deskflow/KeyMap.h"
 #include "deskflow/PlatformComputer.h"
 #include "platform/XDGPowerManager.h"
@@ -74,6 +77,10 @@ public:
   void resetOptions() override;
   void setOptions(const OptionsList &options) override;
   void setSequenceNumber(uint32_t) override;
+#ifdef HAVE_XI2
+  bool canShareInput() const override { return m_xi2detected; }
+  bool setSharedCapture(int enabled) override;
+#endif
   bool isPrimary() const override;
   std::string getSecureInputApp() const override;
 
@@ -236,6 +243,9 @@ private:
   bool m_xkb = false;
   int m_xkbEventBase;
 
+  std::map<int, int> m_sharedDevices;
+  std::map<int, std::array<std::optional<double>, 2>> m_sharedAxes;
+  unsigned int m_sharedModifiers = 0;
   bool m_xi2detected = false;
 
   // XRandR extension stuff

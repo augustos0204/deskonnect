@@ -21,6 +21,7 @@
 #define DESKFLOW_MSG_PRE_WARP WM_APP + 0x0017     // x; y
 #define DESKFLOW_MSG_SCREEN_SAVER WM_APP + 0x0018 // activated; <unused>
 #define DESKFLOW_MSG_DEBUG WM_APP + 0x0019        // data, data
+#define DESKFLOW_MSG_SHARED_MOTION (WM_APP + 0x443)
 #define DESKFLOW_MSG_INPUT_FIRST DESKFLOW_MSG_KEY
 #define DESKFLOW_MSG_INPUT_LAST DESKFLOW_MSG_PRE_WARP
 #define DESKFLOW_HOOK_LAST_MSG DESKFLOW_MSG_DEBUG
@@ -51,7 +52,8 @@ public:
   MSWindowsHook() = default;
   ~MSWindowsHook();
 
-  void loadLibrary();
+  void loadLibrary(bool primary);
+  static bool ready();
 
   int init(DWORD threadID);
 

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include "deskflow/SharedInput.h"
+#include <functional>
+
 #include <QJsonObject>
 #include <QString>
 #include <QUuid>
@@ -39,6 +42,7 @@ public:
     m_layoutAuthenticated = authenticated;
   }
 
+  std::function<void(deskonnect::input::Input)> sharedInput;
   void sendFeedback(const QJsonObject &state);
   void sendSelector(const QJsonObject &state);
   const QString &layoutSession() const { return m_layoutSession; }
@@ -110,6 +114,14 @@ protected:
 private:
   using MessageParser = bool (ClientProxy1_0::*)(const uint8_t *);
 
+  QString m_inputOffer;
+  EventQueueTimer *m_inputWatch = nullptr;
+  QElapsedTimer m_inputLease;
+  int m_offeredDevices = 3, m_activeDevices = 0;
+  void updateInputDevices(int mask);
+  bool m_inputGranted = false;
+  bool hasInputGrant(const QJsonObject &snapshot) const;
+  void updateInputGrant(bool granted);
   int m_feedbackVersion = 0;
   bool m_selectorSupported = false;
   std::string m_layoutPeer;

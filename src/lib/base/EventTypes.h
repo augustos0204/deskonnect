@@ -235,6 +235,12 @@ enum class EventTypes : uint32_t
   /// This event is sent whenever a clipboard chunk is transferred.
   ClipboardSending,
 
+  /// Local events for the independently authorized Wayland input source.
+  ServerMousePaused,
+  ServerKeyboardPaused,
+  WaylandInputFrame,
+  WaylandInputReset,
+
   /// Start libei
   EIConnected,
 

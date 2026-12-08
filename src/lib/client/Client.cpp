@@ -197,6 +197,9 @@ size_t Client::getMaximumClipboardReceiveSizeBytes() const
   return m_maximumClipboardSize * 1024;
 }
 
+bool Client::canShareInput() const { return m_computer->canShareInput(); }
+bool Client::setSharedCapture(int enabled) { return m_computer->setSharedCapture(enabled); }
+
 void *Client::getEventTarget() const
 {
   return m_computer->getEventTarget();

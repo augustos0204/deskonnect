@@ -143,6 +143,8 @@ public:
   /*!
   Return true iff this computer is a primary computer.
   */
+  virtual bool canShareInput() const { return false; }
+  virtual bool setSharedCapture(int enabled) { return !enabled; }
   virtual bool isPrimary() const = 0;
 
   //@}

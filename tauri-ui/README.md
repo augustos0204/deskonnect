@@ -136,3 +136,33 @@ python3 tauri-ui/tests/macos_selector_smoke.py build/desktop/bin/deskonnect-desk
 Ao travar ou liberar as bordas, uma cápsula escura com o ícone do Deskonnect exibe o estado no alto do monitor sob o ponteiro. O quick switch reutiliza essa cápsula no destino para mostrar o número e o nome do computador. Ao atravessar com o mouse, duas ondulações transparentes marcam a passagem. A primeira se contrai no ponto de saída e a segunda se abre no ponto de entrada. Cada computador desenha sua fase localmente a partir das coordenadas da travessia. Para ver as duas fases, use esta versão do Deskonnect nas duas máquinas.
 
 Os avisos usam uma janela transparente que ignora cliques e não solicita foco. A preferência do sistema por movimento reduzido mantém a mensagem de trava estática e suprime a onda de travessia. A exibição remota depende de o cliente Deskonnect anunciar suporte a avisos. Aplicam-se os mesmos limites de posicionamento e fullscreen do seletor. O build para macOS habilita a opção de transparência de webviews do Tauri (`macos-private-api`).
+
+## Compartilhar as entradas de um cliente
+
+Em **Minha mesa**, passe o ponteiro sobre o card ou alcance seus controles com Tab. No próprio card do cliente, as bolhas de **Mouse** e **Teclado** permitem oferecer ou retirar cada dispositivo. Com TLS e certificados de cliente verificados, o servidor mostra um escudo no card desse cliente para aprovar a oferta. A aprovação vale até a desconexão ou revogação. Alterar os dispositivos durante a conexão preserva a aprovação.
+
+No card de um cliente aprovado, o servidor pode pausar ou retomar cada dispositivo oferecido. No próprio card, o servidor controla o envio das suas entradas para as outras telas. Uma pausa libera teclas ou botões mantidos pela origem correspondente. Os ícones indicam quais entradas estão habilitadas para transmitir. A conexão convencional com servidores Deskflow e Synergy continua recebendo teclado e mouse sem exigir uma oferta. O foco da mesa continua sendo único. A pausa controla a transmissão e a captura local segue as regras de foco da plataforma.
+
+
+A captura usa o event tap no macOS (requer Acessibilidade), os hooks no Windows e os dispositivos físicos do XInput2 no X11.
+
+No Linux/Wayland, o cliente disponibiliza a oferta quando o portal `InputCapture` anuncia suporte a teclado e ponteiro. Depois da aprovação no servidor, aceite também o pedido do compositor no cliente. Com outra máquina em foco, leve o ponteiro do cliente a uma borda externa para ativar a captura. A partir daí o servidor encaminha movimentos, cliques, rolagem e teclas para a tela ativa.
+
+Quando o foco volta ao cliente Wayland, a captura termina e os dispositivos voltam a atuar localmente. Ao mudar o foco para outra máquina pelo servidor, o compositor pode pedir consentimento novamente. A sessão `RemoteDesktop` continua responsável pelas entradas que o cliente recebe. Para aprovar ofertas, use um servidor Deskonnect com backend macOS, Windows ou X11. Um servidor Deskflow convencional continua podendo controlar esse cliente.
+
+
+Para executar o teste local em Linux/X11, instale Xvfb, Xauth, Xinput, Xdotool e OpenSSL, e execute na raiz do projeto:
+
+```sh
+python3 src/unittests/net/deskflow_interop_test.py build/desktop/bin/deskonnect-core /usr/bin/deskflow-core --shared-input
+```
+
+O teste cria displays virtuais e certificados temporários, aprova a oferta, movimenta o cursor e mantém teclas e botões pressionados para verificar a revogação e a desconexão.
+
+Para testar o cliente Wayland em Linux, configure o build com os testes nativos habilitados. O teste usa libeis, um portal D-Bus simulado e um servidor X11 em Xvfb. Instale também os pacotes de desenvolvimento de libeis, `dbus-run-session` e os módulos Python `dbus` e `gi` antes de configurar o CMake. Execute no diretório do projeto, ajustando o caminho do build local:
+
+```sh
+ctest --test-dir build/desktop/src/unittests -R '^WaylandSharedInputTest$' --no-tests=error --output-on-failure
+```
+
+No Linux/X11, configure `DESKFLOW_INTEROP_CORE` com o caminho do `deskflow-core` e `SYNERGY_INTEROP_SERVER` com o caminho do servidor Synergy (`synergys` ou `synergy-core`). Os testes `DeskflowReceiveInputTest` e `SynergyReceiveInputTest` iniciam cada servidor e o cliente Deskonnect em displays virtuais separados e verificam tecla e botão pressionados e soltos no destino. O protocolo mínimo aceito pelo cliente é 1.6.

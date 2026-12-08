@@ -10,7 +10,10 @@
 #include "base/Log.h"
 #include "deskflow/IPlatformComputer.h"
 
+#include "deskflow/SharedInput.h"
+
 #include <QProcess>
+#include <QScopedValueRollback>
 
 #ifdef Q_OS_WIN
 #include "arch/win32/ArchMiscWindows.h"
@@ -233,7 +236,6 @@ void Computer::keyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
 
 void Computer::keyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang)
 {
-  assert(!m_isPrimary);
   m_computer->fakeKeyRepeat(id, mask, count, button, lang);
 }
 
@@ -254,7 +256,6 @@ void Computer::mouseUp(ButtonID button)
 
 void Computer::mouseMove(int32_t x, int32_t y)
 {
-  assert(!m_isPrimary);
   m_computer->fakeMouseMove(x, y);
 }
 
@@ -266,7 +267,6 @@ void Computer::mouseRelativeMove(int32_t dx, int32_t dy) const
 
 void Computer::mouseWheel(int32_t xDelta, int32_t yDelta) const
 {
-  assert(!m_isPrimary);
   m_computer->fakeMouseWheel({xDelta, yDelta});
 }
 
@@ -389,6 +389,9 @@ KeyModifierMask Computer::pollActiveModifiers() const
   return m_computer->pollActiveModifiers();
 }
 
+bool Computer::canShareInput() const { return m_computer->canShareInput(); }
+bool Computer::setSharedCapture(int enabled) { return m_computer->setSharedCapture(enabled); }
+
 void *Computer::getEventTarget() const
 {
   return m_computer;
@@ -450,6 +453,11 @@ void Computer::enterSecondary(KeyModifierMask) const
 
 void Computer::leavePrimary()
 {
+  // updateKeyState clears the mapping needed to release keys injected by a client.
+  if (deskonnect::input::receiving.load()) {
+    QScopedValueRollback<bool> tag(deskonnect::input::injecting, true);
+    m_computer->fakeAllKeysUp();
+  }
   // we don't track keys while on the primary computer so update our
   // idea of them now.  this is particularly to update the state of
   // the toggle modifiers.

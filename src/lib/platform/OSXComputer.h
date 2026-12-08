@@ -92,6 +92,8 @@ public:
   void resetOptions() override;
   void setOptions(const OptionsList &options) override;
   void setSequenceNumber(uint32_t) override;
+  bool canShareInput() const override { return m_eventTapRLSR != nullptr; }
+  bool setSharedCapture(int enabled) override;
   bool isPrimary() const override;
   std::string getSecureInputApp() const override;
 
@@ -122,7 +124,7 @@ private:
 
   void constructMouseButtonEventMap();
 
-  bool onKey(CGEventRef event);
+  bool onKey(CGEventRef event, OSXKeyState *physical = nullptr);
 
   void onMediaKey(CGEventRef event);
 
@@ -254,6 +256,8 @@ private:
 
   // keyboard stuff
   OSXKeyState *m_keyState;
+  std::unique_ptr<OSXKeyState> m_sharedKeys;
+  mutable std::unique_ptr<OSXKeyState> m_injectedKeys;
 
   // clipboards
   OSXClipboard m_pasteboard;

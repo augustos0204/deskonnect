@@ -36,6 +36,7 @@ class PortalRemoteDesktop;
 class PortalInputCapture;
 class PortalGlobalShortcuts;
 class EiClipboard;
+class WaylandSharedInput;
 
 using ClipboardInfo = IComputer::ClipboardInfo;
 
@@ -45,7 +46,9 @@ class EiComputer : public PlatformComputer
   friend class EiHotKeyModifierMatchingTests;
 
 public:
-  EiComputer(bool isPrimary, IEventQueue *events, bool usePortal);
+  EiComputer(bool isPrimary, IEventQueue *events, bool usePortal, bool captureOnly = false);
+  bool canShareInput() const override;
+  bool setSharedCapture(int enabled) override;
   ~EiComputer() override;
 
   // IComputer overrides
@@ -146,6 +149,8 @@ private:
 private:
   // true if computer is being used as a primary computer, false otherwise
   bool m_isPrimary = false;
+  bool m_captureOnly = false;
+  WaylandSharedInput *m_sharedInput = nullptr;
   IEventQueue *m_events = nullptr;
 
   // keyboard stuff

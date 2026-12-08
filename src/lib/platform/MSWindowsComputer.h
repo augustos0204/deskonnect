@@ -119,6 +119,8 @@ public:
   void resetOptions() override;
   void setOptions(const OptionsList &options) override;
   void setSequenceNumber(uint32_t) override;
+  bool canShareInput() const override;
+  bool setSharedCapture(int enabled) override { return !enabled || canShareInput(); }
   bool isPrimary() const override;
   std::string getSecureInputApp() const override;
 

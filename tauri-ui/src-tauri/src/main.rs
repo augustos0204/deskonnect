@@ -100,6 +100,9 @@ enum DesktopAction {
         anchor: String,
         side: String,
     },
+    OfferInput { enabled: bool, device: Option<u8> },
+    InputDevice { enabled: bool, device: u8, #[serde(default)] local: bool, session: Option<String>, offer: Option<String> },
+    GrantInput { session: String, offer: String, enabled: bool },
     RequestManager {
         id: String,
     },

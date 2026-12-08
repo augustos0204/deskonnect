@@ -29,7 +29,7 @@ class EiClipboard;
 class PortalInputCapture
 {
 public:
-  PortalInputCapture(EiComputer *computer, IEventQueue *events);
+  PortalInputCapture(EiComputer *computer, IEventQueue *events, bool captureOnly = false);
   ~PortalInputCapture();
 
   // Get the clipboard for the specified ID
@@ -149,6 +149,7 @@ private:
 
   EiComputer *m_computer = nullptr;
   IEventQueue *m_events = nullptr;
+  bool m_captureOnly;
   int m_portalVersion = 0;
 
   Thread *m_glibThread;

@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "deskflow/SharedInput.h"
 #include "platform/MSWindowsHook.h"
 #include "base/DirectionTypes.h"
 #include "base/Log.h"
@@ -25,7 +26,8 @@ static HHOOK g_getMessage = nullptr;
 static HHOOK g_keyboardLL = nullptr;
 static HHOOK g_mouseLL = nullptr;
 static bool g_screenSaver = false;
-static EHookMode g_mode = kHOOK_DISABLE;
+static std::atomic_bool g_hooksReady = false;
+static std::atomic<EHookMode> g_mode = kHOOK_DISABLE;
 static uint32_t g_zoneSides = 0;
 static int32_t g_zoneSize = 0;
 static int32_t g_xComputer = 0;
@@ -44,6 +46,10 @@ static std::mutex g_keyStateMutex;
 static DWORD g_hookThread = 0;
 static bool g_fakeServerInput = false;
 static BOOL g_isPrimary = TRUE;
+static bool isRelaying()
+{
+  return g_isPrimary ? g_mode == kHOOK_RELAY_EVENTS : deskonnect::input::capturing.load();
+}
 
 MSWindowsHook::~MSWindowsHook()
 {
@@ -56,12 +62,13 @@ MSWindowsHook::~MSWindowsHook()
   }
 }
 
-void MSWindowsHook::loadLibrary()
+void MSWindowsHook::loadLibrary(bool primary)
 {
   if (g_processID == 0) {
     g_processID = GetCurrentProcessId();
   }
 
+  g_isPrimary = primary;
   // initialize library
   if (init(GetCurrentThreadId()) == 0) {
     LOG_ERR("failed to init %s.dll, another program may be using it", g_name);
@@ -69,6 +76,8 @@ void MSWindowsHook::loadLibrary()
     throw DisplayOpenFailureException();
   }
 }
+
+bool MSWindowsHook::ready() { return g_hooksReady.load(); }
 
 int MSWindowsHook::init(DWORD threadID)
 {
@@ -410,7 +419,7 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
   // local app will.  if on a client computer then grab keys as usual;
   // if the client is a windows system it'll synthesize the expected
   // character.  if not then it'll probably just do nothing.
-  if (g_mode != kHOOK_RELAY_EVENTS) {
+  if (!isRelaying()) {
     // we don't use virtual keys because we don't know what the
     // state of the numlock key is.  we'll hard code the scan codes
     // instead.  hopefully this works across all keyboards.
@@ -447,7 +456,7 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
     PostThreadMessage(g_threadID, DESKFLOW_MSG_KEY, charAndVirtKey, lParam);
   }
 
-  if (g_mode == kHOOK_RELAY_EVENTS) {
+  if (isRelaying()) {
     // let certain keys pass through
     switch (wParam) {
     case VK_CAPITAL:
@@ -483,7 +492,8 @@ static LRESULT CALLBACK keyboardLLHook(int code, WPARAM wParam, LPARAM lParam)
     KBDLLHOOKSTRUCT *info = reinterpret_cast<KBDLLHOOKSTRUCT *>(lParam);
 
     bool const injected = info->flags & LLKHF_INJECTED;
-    if (!g_isPrimary && injected) {
+    if ((!g_isPrimary && (!deskonnect::input::capturing.load() || !(deskonnect::input::captureDevices.load() & deskonnect::input::Keyboard) || injected)) ||
+        (injected && deskonnect::input::receiving.load() && info->dwExtraInfo == deskonnect::input::eventTag)) {
       return CallNextHookEx(g_keyboardLL, code, wParam, lParam);
     }
 
@@ -547,25 +557,25 @@ static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
   case WM_NCXBUTTONUP:
     // always relay the event.  eat it if relaying.
     PostThreadMessage(g_threadID, DESKFLOW_MSG_MOUSE_BUTTON, wParam, data);
-    return (g_mode == kHOOK_RELAY_EVENTS);
+    return isRelaying();
 
   case WM_MOUSEWHEEL:
-    if (g_mode == kHOOK_RELAY_EVENTS) {
+    if (isRelaying()) {
       // relay event
       PostThreadMessage(g_threadID, DESKFLOW_MSG_MOUSE_WHEEL, data, 0);
     }
-    return (g_mode == kHOOK_RELAY_EVENTS);
+    return isRelaying();
 
   case WM_MOUSEHWHEEL:
-    if (g_mode == kHOOK_RELAY_EVENTS) {
+    if (isRelaying()) {
       // relay event
       PostThreadMessage(g_threadID, DESKFLOW_MSG_MOUSE_WHEEL, 0, data);
     }
-    return (g_mode == kHOOK_RELAY_EVENTS);
+    return isRelaying();
 
   case WM_NCMOUSEMOVE:
   case WM_MOUSEMOVE:
-    if (g_mode == kHOOK_RELAY_EVENTS) {
+    if (isRelaying()) {
       // relay and eat event
       PostThreadMessage(g_threadID, DESKFLOW_MSG_MOUSE_MOVE, x, y);
       return true;
@@ -630,7 +640,8 @@ static LRESULT CALLBACK mouseLLHook(int code, WPARAM wParam, LPARAM lParam)
     MSLLHOOKSTRUCT *info = reinterpret_cast<MSLLHOOKSTRUCT *>(lParam);
 
     bool const injected = info->flags & LLMHF_INJECTED;
-    if (!g_isPrimary && injected) {
+    if ((!g_isPrimary && (!deskonnect::input::capturing.load() || !(deskonnect::input::captureDevices.load() & deskonnect::input::Mouse) || injected)) ||
+        (injected && deskonnect::input::receiving.load() && info->dwExtraInfo == deskonnect::input::eventTag)) {
       return CallNextHookEx(g_mouseLL, code, wParam, lParam);
     }
 
@@ -638,6 +649,12 @@ static LRESULT CALLBACK mouseLLHook(int code, WPARAM wParam, LPARAM lParam)
     int32_t y = static_cast<int32_t>(info->pt.y);
     int32_t w = static_cast<int16_t>(HIWORD(info->mouseData));
 
+    if (!g_isPrimary && wParam == WM_MOUSEMOVE) {
+      POINT cursor{};
+      if (GetCursorPos(&cursor))
+        PostThreadMessage(g_threadID, DESKFLOW_MSG_SHARED_MOTION, x - cursor.x, y - cursor.y);
+      return 1;
+    }
     // handle the message
     if (mouseHookHandler(wParam, x, y, w)) {
       return 1;
@@ -694,6 +711,7 @@ EHookResult MSWindowsHook::install()
   }
   // clang-format on
   if (g_keyboardLL != nullptr || g_mouseLL != nullptr) {
+    g_hooksReady.store(true);
     g_hookThread = GetCurrentThreadId();
     return kHOOK_OKAY_LL;
   }
@@ -703,6 +721,7 @@ EHookResult MSWindowsHook::install()
 
 int MSWindowsHook::uninstall()
 {
+  g_hooksReady.store(false);
   // discard old dead keys
   g_deadVirtKey = 0;
   g_deadLParam = 0;

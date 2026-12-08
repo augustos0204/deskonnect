@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "deskflow/SharedInput.h"
 #include "platform/MSWindowsComputer.h"
 
 #include "arch/Arch.h"
@@ -94,8 +95,8 @@ MSWindowsComputer::MSWindowsComputer(bool isPrimary, bool useHooks, IEventQueue 
 
   s_computer = this;
   try {
-    if (m_isPrimary && m_useHooks) {
-      m_hook.loadLibrary();
+    if (m_useHooks) {
+      m_hook.loadLibrary(m_isPrimary);
     }
 
     m_screensaver = new MSWindowsScreenSaver();
@@ -407,6 +408,8 @@ void MSWindowsComputer::setSequenceNumber(uint32_t seqNum)
 {
   m_sequenceNumber = seqNum;
 }
+
+bool MSWindowsComputer::canShareInput() const { return m_useHooks && MSWindowsHook::ready(); }
 
 bool MSWindowsComputer::isPrimary() const
 {
@@ -874,7 +877,11 @@ bool MSWindowsComputer::onPreDispatch(HWND hwnd, UINT message, WPARAM wParam, LP
     return true;
   }
 
-  if (m_isPrimary) {
+  if (!m_isPrimary && deskonnect::input::capturing.load() && message == DESKFLOW_MSG_SHARED_MOTION) {
+    sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(int32_t(wParam), int32_t(lParam)));
+    return true;
+  }
+  if (m_isPrimary || deskonnect::input::capturing.load()) {
     return onPreDispatchPrimary(hwnd, message, wParam, lParam);
   }
 

@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "deskflow/SharedInput.h"
 #include "platform/OSXKeyState.h"
 #include "arch/Arch.h"
 #include "base/Log.h"
@@ -412,7 +413,7 @@ bool OSXKeyState::fakeMediaKey(KeyID id)
 
 CGEventFlags OSXKeyState::getModifierStateAsOSXFlags() const
 {
-  CGEventFlags modifiers = 0;
+  CGEventFlags modifiers = deskonnect::input::injecting ? CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) : 0;
 
   if (m_shiftPressed) {
     modifiers |= kCGEventFlagMaskShift;
@@ -662,7 +663,9 @@ void OSXKeyState::postKeyboardKey(CGKeyCode virtualKey, bool keyDown)
 {
   CGEventRef event = CGEventCreateKeyboardEvent(nullptr, virtualKey, keyDown);
   if (event) {
+    if (isModifier(virtualKey)) CGEventSetType(event, kCGEventFlagsChanged);
     CGEventSetFlags(event, getKeyboardEventFlags());
+    CGEventSetIntegerValueField(event, kCGEventSourceUserData, deskonnect::input::eventTag);
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
   } else {
@@ -685,7 +688,9 @@ void OSXKeyState::fakeKey(const Keystroke &keystroke)
     );
 
     setKeyboardModifiers(virtualKey, keyDown);
-    if (postHIDVirtualKey(virtualKey, keyDown) != KERN_SUCCESS) {
+    if (deskonnect::input::injecting || deskonnect::input::capturing.load()) {
+      postKeyboardKey(virtualKey, keyDown);
+    } else if (postHIDVirtualKey(virtualKey, keyDown) != KERN_SUCCESS) {
       LOG_WARN("fail to post hid event");
       postKeyboardKey(virtualKey, keyDown);
     }

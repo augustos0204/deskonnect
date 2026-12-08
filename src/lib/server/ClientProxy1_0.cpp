@@ -74,6 +74,7 @@ void ClientProxy1_0::removeHandlers()
 
   // remove timer
   removeHeartbeatTimer();
+  updateInputGrant(false);
 }
 
 void ClientProxy1_0::addHeartbeatTimer()
@@ -166,6 +167,41 @@ bool ClientProxy1_0::parseHandshakeMessage(const uint8_t *code)
   return false;
 }
 
+bool ClientProxy1_0::hasInputGrant(const QJsonObject &snapshot) const
+{
+  return sharedInput && m_layoutAuthenticated && !m_inputOffer.isEmpty() &&
+         snapshot.value("inputGrants").toObject().value(m_layoutSession).toString() == m_inputOffer;
+}
+
+void ClientProxy1_0::updateInputDevices(int mask)
+{
+  const int paused = m_activeDevices & ~mask;
+  m_activeDevices = mask;
+  if (paused && sharedInput) sharedInput({deskonnect::input::PauseDevices, paused});
+}
+
+void ClientProxy1_0::updateInputGrant(bool granted)
+{
+  if (granted) m_inputLease.start();
+  if (m_inputGranted == granted) return;
+  m_inputGranted = granted;
+  if (granted) {
+    sharedInput({deskonnect::input::Granted});
+    m_inputWatch = m_events->newTimer(0.25, nullptr);
+    m_events->addHandler(EventTypes::Timer, m_inputWatch, [this](const auto &) {
+      const auto snapshot = deskonnect::layout::snapshot();
+      if (!hasInputGrant(snapshot) || m_inputLease.hasExpired(4000)) updateInputGrant(false);
+      else updateInputDevices(m_offeredDevices & snapshot.value("inputMasks").toObject().value(m_layoutSession).toInt(3));
+    });
+  } else {
+    m_activeDevices = 0;
+    if (sharedInput) sharedInput({deskonnect::input::Release});
+    m_events->removeHandler(EventTypes::Timer, m_inputWatch);
+    m_events->deleteTimer(m_inputWatch);
+    m_inputWatch = nullptr;
+  }
+}
+
 void ClientProxy1_0::sendFeedback(const QJsonObject &state)
 {
   if (m_feedbackVersion == 0) return;
@@ -183,6 +219,20 @@ void ClientProxy1_0::sendSelector(const QJsonObject &state)
 
 bool ClientProxy1_0::parseMessage(const uint8_t *code)
 {
+  using namespace deskonnect::input;
+  if (memcmp(code, packet, 4) == 0 && m_layoutAuthenticated && sharedInput) {
+    uint8_t kind;
+    Input input{};
+    ProtocolUtil::readf(getStream(), packet + 4, &kind, &input.x, &input.y, &input.button, &input.mask);
+    const auto snapshot = deskonnect::layout::snapshot();
+    if (m_inputGranted && hasInputGrant(snapshot) &&
+        kind >= Motion && kind <= Repeat) {
+      input.kind = static_cast<Kind>(kind);
+      const int allowed = snapshot.value("inputMasks").toObject().value(m_layoutSession).toInt(3);
+      if (allowed & m_activeDevices & deviceFor(input.kind)) sharedInput(input);
+    }
+    return true;
+  }
   if (memcmp(code, "KMLQ", 4) == 0 && !m_layoutPeer.empty()) {
     std::string wire;
     if (!ProtocolUtil::readBoundedString(getStream(), wire, 2048)) return false;
@@ -191,11 +241,31 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
     const auto peer = QString::fromStdString(m_layoutPeer);
     map.insert("peer", peer);
     map.insert("receipt", map.take("receipts").toObject().value(m_layoutSession));
+    const int selected = map.take("inputMasks").toObject().value(m_layoutSession).toInt(3);
+    map.remove("localDevices");
+    auto grants = map.take("inputGrants").toObject();
     const bool eligible = m_layoutAuthenticated && !map.value("external").toBool();
     const bool manager = map.take("managers").toObject().value(m_layoutSession).toString() == peer && eligible;
     map.insert("canRequestManager", eligible);
     map.insert("editable", manager);
     const auto incoming = deskonnect::layout::decode(QString::fromStdString(wire));
+    if (m_layoutAuthenticated && sharedInput && incoming.value("action") == "identify") {
+      auto offer = incoming.value("inputOffer").toString();
+      if (QUuid(offer).isNull()) offer.clear();
+      const int devices = incoming.value("offeredDevices").toInt(3) & 3;
+      if (offer != m_inputOffer || devices != m_offeredDevices) {
+        m_offeredDevices = devices;
+        m_inputOffer = offer;
+        ipcSendToClient("inputOffer", deskonnect::layout::encode({{"offer", offer}, {"offeredDevices", devices}, {"session", m_layoutSession}, {"peer", peer}}));
+      }
+    }
+    const bool granted = m_layoutAuthenticated && sharedInput && !m_inputOffer.isEmpty() &&
+                         grants.value(m_layoutSession).toString() == m_inputOffer;
+    updateInputGrant(granted);
+    updateInputDevices(granted ? selected & m_offeredDevices : 0);
+    map.insert("activeDevices", m_activeDevices);
+    map.insert("inputSupported", m_layoutAuthenticated && bool(sharedInput));
+    map.insert("inputGranted", granted ? m_inputOffer : QString{});
     if (map.value("machineDetails").toBool() && incoming.value("action") == "identify") {
       m_feedbackVersion = incoming.value("feedback").toBool() ? incoming.value("feedbackVersion").toInt(1) : 0;
       m_selectorSupported = incoming.value("selector").toBool();
@@ -225,6 +295,9 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
       auto payload = (timestamped.size() <= deskonnect::layout::maxPayload ? timestamped : encoded).toStdString();
       ProtocolUtil::writef(getStream(), "KMLS%s", &payload);
       m_lastLayout = encoded;
+    } else if (granted) {
+      const auto lease = deskonnect::layout::encode({{"inputLease", m_inputOffer}}).toStdString();
+      ProtocolUtil::writef(getStream(), "KMLS%s", &lease);
     }
     return true;
   }

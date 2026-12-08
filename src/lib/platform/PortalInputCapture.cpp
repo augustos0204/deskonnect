@@ -7,6 +7,7 @@
  */
 
 #include "platform/PortalInputCapture.h"
+#include "deskflow/SharedInput.h"
 #include "base/DirectionTypes.h"
 #include "base/Event.h"
 #include "base/Log.h"
@@ -167,14 +168,15 @@ bool PortalInputCapture::getClosestReleaseBarrier(
   return bestDistance != std::numeric_limits<int>::max();
 }
 
-PortalInputCapture::PortalInputCapture(EiComputer *computer, IEventQueue *events)
+PortalInputCapture::PortalInputCapture(EiComputer *computer, IEventQueue *events, bool captureOnly)
     : m_computer{computer},
       m_events{events},
+      m_captureOnly(captureOnly),
       m_portalVersion(0),
       m_portal{xdp_portal_new()}
 {
   // Create clipboard for primary clipboard ID
-  m_clipboard = new EiClipboard(kClipboardClipboard);
+  if (!m_captureOnly) m_clipboard = new EiClipboard(kClipboardClipboard);
 
   m_glibMainLoop = g_main_loop_new(nullptr, true);
 
@@ -210,7 +212,7 @@ PortalInputCapture::~PortalInputCapture()
     g_signal_handler_disconnect(m_session, m_signals.at(Deactivated));
     g_signal_handler_disconnect(m_session, m_signals.at(ZonesChanged));
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
-    g_signal_handler_disconnect(parentSession, m_signals.at(SelectionTransfer));
+    if (m_signals.at(SelectionTransfer)) g_signal_handler_disconnect(parentSession, m_signals.at(SelectionTransfer));
 #endif
     g_object_unref(m_session);
   }
@@ -295,7 +297,7 @@ void PortalInputCapture::setupSession(XdpInputCaptureSession *session)
   XdpSession *parentSession = xdp_input_capture_session_get_session(session);
 
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
-  if (!xdp_session_is_clipboard_enabled(parentSession) && m_portalVersion > 1) {
+  if (!m_captureOnly && !xdp_session_is_clipboard_enabled(parentSession) && m_portalVersion > 1) {
     if (Settings::value(Settings::Server::XdpClipboardRetried).toBool()) {
       // some backends never report clipboard enabled even when granted; don't loop forever
       LOG_DEBUG("clipboard still not enabled on session after one retry, continuing without it");
@@ -334,8 +336,10 @@ void PortalInputCapture::setupSession(XdpInputCaptureSession *session)
   handleZonesChanged(session, nullptr);
 
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
-  m_signals.at(SelectionTransfer) =
-      g_signal_connect(G_OBJECT(parentSession), "selection-transfer", G_CALLBACK(selectionTransfer), this);
+  if (!m_captureOnly) {
+    m_signals.at(SelectionTransfer) =
+        g_signal_connect(G_OBJECT(parentSession), "selection-transfer", G_CALLBACK(selectionTransfer), this);
+  }
 #endif
 }
 
@@ -372,7 +376,7 @@ void PortalInputCapture::handleStart(GObject *object, GAsyncResult *res)
   }
 
   auto restoreToken = QString(xdp_input_capture_session_get_restore_token(m_session));
-  if (!restoreToken.isEmpty()) {
+  if (!m_captureOnly && !restoreToken.isEmpty()) {
     Settings::setValue(Settings::Server::XdpRestoreToken, restoreToken);
   }
 #endif
@@ -410,6 +414,10 @@ void PortalInputCapture::handleSetPointerBarriers(const GObject *, GAsyncResult 
   }
   g_list_free_full(failed_list, g_object_unref);
 
+  if (m_captureOnly && (error || m_barriers.empty())) {
+    m_events->addEvent(Event(EventTypes::Quit));
+    return;
+  }
   enable();
 }
 
@@ -565,6 +573,10 @@ void PortalInputCapture::addBarrier(
 gboolean PortalInputCapture::initSession()
 {
   LOG_DEBUG("setting up input capture session");
+  const int devices = m_captureOnly ? deskonnect::input::captureDevices.load() : deskonnect::input::Both;
+  const auto capabilities = static_cast<XdpInputCapability>(
+      ((devices & deskonnect::input::Keyboard) ? XDP_INPUT_CAPABILITY_KEYBOARD : 0) |
+      ((devices & deskonnect::input::Mouse) ? XDP_INPUT_CAPABILITY_POINTER : 0));
   XdpInputCaptureSession *session;
 #ifdef HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
   g_autoptr(GError) error = nullptr;
@@ -584,7 +596,7 @@ gboolean PortalInputCapture::initSession()
     xdp_portal_create_input_capture_session(
         m_portal,
         nullptr, // parent
-        static_cast<XdpInputCapability>(XDP_INPUT_CAPABILITY_KEYBOARD | XDP_INPUT_CAPABILITY_POINTER),
+        capabilities,
         nullptr, // cancellable
         [](GObject *obj, GAsyncResult *res, gpointer data) {
           static_cast<PortalInputCapture *>(data)->handleInitSession(obj, res);
@@ -605,15 +617,17 @@ gboolean PortalInputCapture::initSession()
       return FALSE;
     }
     m_session = session;
-    xdp_session_request_clipboard(xdp_input_capture_session_get_session(session));
-    xdp_input_capture_session_set_session_persistence(session, XDP_INPUT_CAPTURE_SESSION_PERSISTENCE_PERSISTENT);
-    if (auto sessionToken = Settings::value(Settings::Server::XdpRestoreToken).toByteArray(); !sessionToken.isEmpty()) {
-      xdp_input_capture_session_set_restore_token(session, strdup(sessionToken.data()));
+    if (!m_captureOnly) {
+      xdp_session_request_clipboard(xdp_input_capture_session_get_session(session));
+      xdp_input_capture_session_set_session_persistence(session, XDP_INPUT_CAPTURE_SESSION_PERSISTENCE_PERSISTENT);
+      if (auto sessionToken = Settings::value(Settings::Server::XdpRestoreToken).toByteArray(); !sessionToken.isEmpty()) {
+        xdp_input_capture_session_set_restore_token(session, strdup(sessionToken.data()));
+      }
     }
     xdp_input_capture_session_start(
         m_session,
         nullptr, // parent
-        static_cast<XdpInputCapability>(XDP_INPUT_CAPABILITY_KEYBOARD | XDP_INPUT_CAPABILITY_POINTER),
+        capabilities,
         nullptr, // cancellable
         [](GObject *obj, GAsyncResult *res, gpointer data) {
           static_cast<PortalInputCapture *>(data)->handleStart(obj, res);
@@ -626,7 +640,7 @@ gboolean PortalInputCapture::initSession()
   xdp_portal_create_input_capture_session(
       m_portal,
       nullptr, // parent
-      static_cast<XdpInputCapability>(XDP_INPUT_CAPABILITY_KEYBOARD | XDP_INPUT_CAPABILITY_POINTER),
+      capabilities,
       nullptr, // cancellable
       [](GObject *obj, GAsyncResult *res, gpointer data) {
         static_cast<PortalInputCapture *>(data)->handleInitSession(obj, res);
@@ -676,6 +690,10 @@ void PortalInputCapture::release(double x, double y)
 void PortalInputCapture::handleDisabled(const XdpInputCaptureSession *, const GVariant *)
 {
   LOG_DEBUG("portal cb disabled");
+  if (m_captureOnly) {
+    m_events->addEvent(Event(EventTypes::Quit));
+    return;
+  }
 
   if (!m_enabled)
     return; // Nothing to do
@@ -737,6 +755,7 @@ void PortalInputCapture::handleActivated(
   }
   m_activationId = activationId;
   m_isActive = true;
+  if (m_captureOnly) return;
 
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
   if (m_session) {
@@ -767,6 +786,7 @@ void PortalInputCapture::handleDeactivated(
 )
 {
   LOG_DEBUG("cb deactivated, id=%i", activationId);
+  if (m_captureOnly) m_events->addEvent(Event(EventTypes::WaylandInputReset, m_computer->getEventTarget()));
   m_isActive = false;
 }
 
@@ -861,6 +881,7 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
     );
   } else {
     LOG_WARN("no input capture pointer barriers found");
+    if (m_captureOnly) m_events->addEvent(Event(EventTypes::Quit));
   }
 }
 

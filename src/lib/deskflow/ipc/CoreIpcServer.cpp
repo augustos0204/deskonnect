@@ -5,6 +5,7 @@
  */
 
 #include "CoreIpcServer.h"
+#include "deskflow/SharedInput.h"
 #include "LayoutChannel.h"
 
 #include "base/Log.h"
@@ -37,10 +38,32 @@ void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &co
   }
   if ((command == "layoutPublish" || command == "layoutMove" || command == "layoutIdentity") && parts.size() == 2) {
     auto &box = deskonnect::layout::mailbox();
+    if (command != "layoutMove" && m_inputController != clientSocket) {
+      m_inputController = clientSocket;
+      connect(clientSocket, &QLocalSocket::disconnected, this, [this, clientSocket] {
+        if (m_inputController != clientSocket) return;
+        m_inputController = nullptr;
+        auto &box = deskonnect::layout::mailbox();
+        QMutexLocker lock(&box.mutex);
+        box.snapshot.remove("inputGrants");
+        box.identity.remove("inputOffer");
+        deskonnect::input::capturing.store(false);
+      });
+    }
     const auto value = deskonnect::layout::decode(parts.at(1));
     QMutexLocker lock(&box.mutex);
-    if (command == "layoutIdentity") box.identity = value;
-    else (command == "layoutPublish" ? box.snapshot : box.outgoing) = value;
+    if (command == "layoutIdentity") {
+      if (box.identity.value("inputOffer") != value.value("inputOffer"))
+        deskonnect::input::capturing.store(false);
+      deskonnect::input::captureDevices.fetch_and(value.value("offeredDevices").toInt(3));
+      box.identity = value;
+    }
+    else if (command == "layoutPublish") {
+      const int devices = value.value("localDevices").toInt(3) & 3;
+      const int paused = deskonnect::input::localDevices.exchange(devices) & ~devices;
+      box.snapshot = value;
+      if (paused) Q_EMIT inputsPaused(paused);
+    } else box.outgoing = value;
     return;
   }
   if (command == QStringLiteral("stop")) {

@@ -246,6 +246,9 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   std::optional<ServerConfig> candidate;
   QString reloadId;
   QString serverProduct;
+  QJsonObject inputOffers, inputGrants, inputMasks;
+  int localDevices = 3, offeredDevices = 0;
+  QString inputOffer;
   QJsonObject identities, connectedSince, invitation;
   QSet<QString> declined;
   QString missingLayouts, invitationDatabase, invitationHost;
@@ -256,7 +259,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   bool shareUser = Settings::value(shareKey).toBool();
   QJsonObject localMonitor, deskFocus;
   auto localIdentity = [&] {
-    return QJsonObject{{"feedback", true}, {"feedbackVersion", 2}, {"selector", true}, {"monitor", localMonitor}, {"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
+    return QJsonObject{{"inputOffer", inputOffer}, {"offeredDevices", offeredDevices}, {"feedback", true}, {"feedbackVersion", 2}, {"selector", true}, {"monitor", localMonitor}, {"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
                        {"user", shareUser ? localUser : QString()}};
   };
   QTimer reloadRetry;
@@ -303,7 +306,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     const QJsonObject bounds{{"columns", config.columns()}, {"rows", config.rows()}};
     QJsonObject map{{"focus", focus}, {"machines", machines}, {"since", connectedSince}, {"startedAt", startedAt},
                     {"bounds", bounds}, {"machineDetails", true}, {"revision", revision}, {"screens", screens}, {"external", config.useExternalConfig()},
-                    {"clients", QJsonArray::fromStringList(connectedClients)}, {"receipts", receipts}, {"managers", managers}};
+                    {"clients", QJsonArray::fromStringList(connectedClients)}, {"inputGrants", inputGrants}, {"inputMasks", inputMasks}, {"localDevices", localDevices}, {"receipts", receipts}, {"managers", managers}};
     if (server && core.isStarted()) {
       const auto wire = deskonnect::layout::encode(map);
       if (wire != lastPublished && core.sendLayout("layoutPublish", wire)) lastPublished = wire;
@@ -316,7 +319,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
         {"clientOptions", clientOptions(false)}, {"clientDefaults", clientOptions(true)}, {"writable", Settings::isWritable()},
         {"missingLayouts", missingLayouts}, {"daemonOffline", daemonOffline}, {"hasHistory", !Settings::value(Settings::Client::RecentRemoteHosts).toStringList().isEmpty()}, {"invitation", invitation}, {"fingerprint", QString::fromLatin1(fingerprint.toHex(':').toUpper())},
         {"focus", focus}, {"machines", machines}, {"serverProduct", serverProduct}, {"since", connectedSince}, {"startedAt", startedAt}, {"bounds", bounds},
-        {"localConnectedAt", localConnectedAt}, {"localUser", localUser}, {"shareUser", shareUser}, {"name", localName}, {"remoteMap", remoteMap}, {"revision", revision}, {"pendingManager", pendingManager}, {"managers", managers},
+        {"localConnectedAt", localConnectedAt}, {"localUser", localUser}, {"shareUser", shareUser}, {"name", localName}, {"remoteMap", remoteMap}, {"revision", revision}, {"inputOffers", inputOffers}, {"inputGrants", inputGrants}, {"inputMasks", inputMasks}, {"localDevices", localDevices}, {"inputOffer", inputOffer}, {"offeredDevices", offeredDevices}, {"pendingManager", pendingManager}, {"managers", managers},
         {"screens", screens}, {"externalConfig", config.useExternalConfig()},
         {"clients", core.isStarted() ? QJsonArray::fromStringList(connectedClients) : QJsonArray{}},
         {"host", Settings::value(Settings::Client::RemoteHost).toString()},
@@ -436,6 +439,12 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       declined.clear();
       finishApply(false);
       managers = {};
+      inputOffer.clear();
+      offeredDevices = 0;
+      inputOffers = {};
+      inputGrants = {};
+      inputMasks = {};
+      localDevices = 3;
       receipts = {};
       connectedClients.clear();
       pendingManager = {};
@@ -461,6 +470,9 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, [&](auto state) {
     if (state != deskflow::core::ConnectionState::Connected) {
       remoteMap = {};
+      inputOffer.clear();
+      offeredDevices = 0;
+      core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
       sendEvent("screenSelector", QJsonObject{});
       serverProduct.clear();
       localConnectedAt = 0;
@@ -490,6 +502,14 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       publish();
       return;
     }
+    if (command == "inputCaptureFailed" && core.mode() == Settings::CoreMode::Client) {
+      inputOffer.clear();
+      offeredDevices = 0;
+      core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
+      sendEvent("error", QObject::tr("Não foi possível capturar o mouse e o teclado neste computador."));
+      publish();
+      return;
+    }
     auto data = deskonnect::layout::decode(wire);
     if (command == "deskFocus" && core.mode() == Settings::CoreMode::Server) {
       deskFocus = data;
@@ -512,6 +532,11 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
         auto info = identities.value(peer).toObject();
         info.insert("product", data.value("product"));
         identities.insert(peer, info);
+      } else if (command == "inputOffer" && connectedClients.contains(peer) && !QUuid(session).isNull()) {
+        auto offer = data.value("offer").toString();
+        if (inputOffers.value(session).toObject().value("offer").toString() != offer) { inputGrants.remove(session); inputMasks.remove(session); }
+        if (QUuid(offer).isNull()) inputOffers.remove(session);
+        else inputOffers.insert(session, QJsonObject{{"peer", peer}, {"offer", offer}, {"devices", data.value("offeredDevices").toInt(3) & 3}});
       } else if (command == "layoutDetails" && connectedClients.contains(peer)) {
         if (!data.contains("product") && identities.value(peer).toObject().contains("product"))
           data.insert("product", identities.value(peer).toObject().value("product"));
@@ -520,6 +545,9 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       } else if (command == "layoutReloaded" && candidate && data.value("id") == reloadId)
         finishApply(data.value("applied").toBool());
       else if (command == "layoutPeerLeft") {
+        inputOffers.remove(session);
+        inputMasks.remove(session);
+        inputGrants.remove(session);
         managers.remove(session);
         receipts.remove(session);
         if (pendingManager.value("session") == session) pendingManager = {};
@@ -615,6 +643,32 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       localMonitor = request.value("monitor").toObject();
       core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
       publish();
+    } else if (action == "offerInput" && core.mode() == Settings::CoreMode::Client && remoteMap.value("inputSupported").toBool()) {
+      const int device = request.value("device").toInt(3);
+      if (device < 1 || device > 3) return;
+      offeredDevices = request.value("enabled").toBool() ? offeredDevices | device : offeredDevices & ~device;
+      if (offeredDevices && inputOffer.isEmpty()) inputOffer = QUuid::createUuid().toString(QUuid::WithoutBraces);
+      if (!offeredDevices && remoteMap.value("inputGranted").toString() != inputOffer) inputOffer.clear();
+      core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
+    } else if (action == "inputDevice" && core.mode() == Settings::CoreMode::Server) {
+      const int device = request.value("device").toInt();
+      if (device != 1 && device != 2) return;
+      const auto setDevice = [&](int mask) { return request.value("enabled").toBool() ? mask | device : mask & ~device; };
+      if (request.value("local").toBool()) localDevices = setDevice(localDevices);
+      else {
+        const auto session = request.value("session").toString();
+        const auto offered = inputOffers.value(session).toObject();
+        if (!offered.isEmpty() && inputGrants.value(session) == offered.value("offer") &&
+            request.value("offer") == offered.value("offer") && (offered.value("devices").toInt() & device))
+          inputMasks.insert(session, setDevice(inputMasks.value(session).toInt(3)));
+      }
+    } else if (action == "grantInput" && core.mode() == Settings::CoreMode::Server) {
+      auto session = request.value("session").toString();
+      auto offered = inputOffers.value(session).toObject();
+      if (!offered.isEmpty() && offered.value("offer") == request.value("offer") && connectedClients.contains(offered.value("peer").toString())) {
+        if (request.value("enabled").toBool() && offered.value("devices").toInt(3)) inputGrants.insert(session, offered.value("offer"));
+        else inputGrants.remove(session);
+      }
     } else if (action == "shareUser") {
       shareUser = request.value("enabled").toBool();
       Settings::setValue(shareKey, shareUser);

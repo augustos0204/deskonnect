@@ -16,11 +16,13 @@
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
 #include "server/Config.h"
+#include "deskflow/SharedInput.h"
 
 #include <climits>
 #include <QJsonObject>
 #include <map>
 #include <set>
+#include <tuple>
 #include <vector>
 
 class BaseClientProxy;
@@ -40,6 +42,19 @@ This class implements the top-level server algorithms for deskflow.
 */
 class Server
 {
+  struct HeldInput {
+    BaseClientProxy *target;
+    deskonnect::input::Input input;
+    uint16_t outputButton;
+  };
+  using SourceButton = std::tuple<BaseClientProxy *, bool, uint16_t>;
+  std::set<BaseClientProxy *> m_inputSources;
+  std::map<SourceButton, HeldInput> m_heldInputs;
+  std::map<std::pair<BaseClientProxy *, KeyButton>, KeyID> m_broadcastKeys;
+  void routeInput(BaseClientProxy *source, deskonnect::input::Input, const std::string &lang = {}, int count = 1);
+  void releaseInputs(BaseClientProxy *source, BaseClientProxy *target, int devices = deskonnect::input::Both);
+  void deliverInput(BaseClientProxy *target, deskonnect::input::Input, bool physical = false, const std::string &lang = {}, int count = 1);
+  KeyModifierMask sharedModifiers() const;
   using ServerConfig = deskflow::server::Config;
 
 public:

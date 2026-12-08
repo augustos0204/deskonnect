@@ -8,7 +8,11 @@
 
 #include "common/Settings.h" // must include first
 
+#include <cmath>
+#include <cstring>
+#include <X11/XKBlib.h>
 #include "platform/XWindowsComputer.h"
+#include "deskflow/SharedInput.h"
 
 #include "arch/Arch.h"
 #include "base/IEventQueue.h"
@@ -130,6 +134,9 @@ XWindowsComputer::XWindowsComputer(const char *displayName, bool isPrimary, IEve
     // prepare to use input methods
     openIM();
   } else {
+#ifdef HAVE_XI2
+    m_xi2detected = detectXI2();
+#endif
     // become impervious to server grabs
     XTestGrabControl(m_display, True);
   }
@@ -1170,7 +1177,41 @@ void XWindowsComputer::handleSystemEvent(const Event &event)
     // Process RawMotion
     auto *cookie = &xevent->xcookie;
     if (XGetEventData(m_display, cookie) && cookie->type == GenericEvent && cookie->extension == xi_opcode) {
-      if (cookie->evtype == XI_RawMotion) {
+      if (!m_isPrimary && (cookie->evtype == XI_Motion || cookie->evtype == XI_ButtonPress ||
+          cookie->evtype == XI_ButtonRelease || cookie->evtype == XI_KeyPress || cookie->evtype == XI_KeyRelease)) {
+        const auto &ev = *static_cast<XIDeviceEvent *>(cookie->data);
+        if (m_sharedDevices.contains(ev.deviceid)) {
+          if (cookie->evtype == XI_Motion) {
+            // XI device motion reports accumulated valuators on a grabbed slave.
+            auto &axes = m_sharedAxes[ev.deviceid];
+            double *values = ev.valuators.values;
+            int delta[2]{};
+            for (int axis = 0; axis < 2 && ev.valuators.mask_len; ++axis) {
+              if (!XIMaskIsSet(ev.valuators.mask, axis)) continue;
+              const double value = *values++;
+              if (axes[axis]) delta[axis] = std::lround(value) - std::lround(*axes[axis]);
+              axes[axis] = value;
+            }
+            if (delta[0] || delta[1])
+              sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(delta[0], delta[1]));
+          } else if (cookie->evtype == XI_ButtonPress || cookie->evtype == XI_ButtonRelease) {
+            XButtonEvent button{};
+            button.button = ev.detail;
+            button.state = ev.mods.effective | m_sharedModifiers;
+            if (cookie->evtype == XI_ButtonPress) onMousePress(button); else onMouseRelease(button);
+          } else {
+            XKeyEvent key{};
+            bool down = cookie->evtype == XI_KeyPress;
+            key.type = down ? KeyPress : KeyRelease;
+            key.display = m_display; key.window = m_root; key.root = m_root;
+            key.keycode = ev.detail; key.state = ev.mods.effective | m_sharedModifiers;
+            unsigned mods = XkbKeysymToModifiers(m_display, XkbKeycodeToKeysym(m_display, key.keycode, 0, 0));
+            if (down) m_sharedModifiers |= mods; else m_sharedModifiers &= ~mods;
+            if (down && !(ev.flags & XIKeyRepeat)) onKeyPress(key);
+            else onKeyRelease(key, down);
+          }
+        }
+      } else if (cookie->evtype == XI_RawMotion && m_isPrimary) {
         // Get current pointer's position
         XMotionEvent xmotion;
         xmotion.type = MotionNotify;
@@ -1919,8 +1960,10 @@ void XWindowsComputer::refreshKeyboard(XEvent *event)
     }
   }
 
-  // a later key up after the refresh doesn't properly release modifiers
-  if (!m_isPrimary) {
+  // X11 can announce a keymap change when input alternates between the physical
+  // slave and XTEST. Keep the recorded output keycodes until their real releases.
+  const bool keepPressed = !m_sharedDevices.empty() && m_keyState->hasSyntheticKeys();
+  if (!m_isPrimary && !keepPressed) {
     m_keyState->fakeAllKeysUp();
   }
 
@@ -1935,7 +1978,7 @@ void XWindowsComputer::refreshKeyboard(XEvent *event)
   }
 #endif
     m_keyState->updateKeyMap();
-  m_keyState->updateKeyState();
+  if (!keepPressed) m_keyState->updateKeyState();
 }
 
 //
@@ -1960,6 +2003,54 @@ bool XWindowsComputer::detectXI2()
 }
 
 #ifdef HAVE_XI2
+bool XWindowsComputer::setSharedCapture(int enabled)
+{
+  XWindowsUtil::ErrorLock errors(m_display); // Devices can be unplugged while grabbed.
+  using namespace deskonnect::input;
+  int grabbed = 0;
+  for (auto it = m_sharedDevices.begin(); it != m_sharedDevices.end();) {
+    if (it->second & enabled) {
+      grabbed |= it->second;
+      ++it;
+    } else {
+      XIUngrabDevice(m_display, it->first, CurrentTime);
+      m_sharedAxes.erase(it->first);
+      it = m_sharedDevices.erase(it);
+    }
+  }
+  if (!(enabled & Keyboard)) m_sharedModifiers = 0;
+  XSync(m_display, False);
+  if (grabbed == enabled) return true;
+  int count = 0;
+  auto devices = XIQueryDevice(m_display, XIAllDevices, &count);
+  for (int i = 0; devices && i < count; ++i) {
+    const auto &d = devices[i];
+    if (!d.enabled || (d.use != XISlavePointer && d.use != XISlaveKeyboard) ||
+        std::strstr(d.name, "XTEST")) continue;
+    const int device = d.use == XISlavePointer ? Mouse : Keyboard;
+    if (!(enabled & device) || m_sharedDevices.contains(d.deviceid)) continue;
+    unsigned char bits[XIMaskLen(XI_Motion)]{};
+    if (d.use == XISlavePointer) {
+      XISetMask(bits, XI_Motion);
+      XISetMask(bits, XI_ButtonPress);
+      XISetMask(bits, XI_ButtonRelease);
+    } else {
+      XISetMask(bits, XI_KeyPress);
+      XISetMask(bits, XI_KeyRelease);
+    }
+    XIEventMask mask{d.deviceid, sizeof(bits), bits};
+    if (XIGrabDevice(m_display, d.deviceid, m_root, CurrentTime, None, XIGrabModeAsync, XIGrabModeAsync,
+                     False, &mask) == GrabSuccess) {
+      m_sharedDevices.emplace(d.deviceid, device);
+      grabbed |= device;
+    }
+  }
+  if (devices) XIFreeDeviceInfo(devices);
+  if (grabbed == enabled) return true;
+  setSharedCapture(false);
+  return false;
+}
+
 void XWindowsComputer::selectXIRawMotion()
 {
   XIEventMask mask;

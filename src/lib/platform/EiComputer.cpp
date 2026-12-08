@@ -7,6 +7,8 @@
  */
 
 #include "platform/EiComputer.h"
+#include "platform/WaylandSharedInput.h"
+#include "base/DirectionTypes.h"
 
 #include "base/IEventQueue.h"
 #include "base/Log.h"
@@ -42,13 +44,14 @@ struct ScrollRemainder
 
 namespace deskflow {
 
-EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal)
+EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal, bool captureOnly)
     : PlatformComputer{events},
       m_isPrimary{isPrimary},
+      m_captureOnly{captureOnly},
       m_events{events},
       m_w{1},
       m_h{1},
-      m_isOnComputer{isPrimary}
+      m_isOnComputer{isPrimary && !captureOnly}
 {
   initEi();
   m_keyState = new EiKeyState(this, events);
@@ -63,14 +66,19 @@ EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal)
     });
     if (isPrimary) {
       // Portal input capture manages its own clipboard
-      m_portalInputCapture = new PortalInputCapture(this, m_events);
+      if (captureOnly) {
+        using enum DirectionMask;
+        m_activeSides = int(LeftMask) | int(RightMask) | int(TopMask) | int(BottomMask);
+      }
+      m_portalInputCapture = new PortalInputCapture(this, m_events, captureOnly);
 #ifdef HAVE_LIBPORTAL_SHORTCUTS
-      m_portalGlobalShortcuts = new PortalGlobalShortcuts(this, m_events);
+      if (!captureOnly) m_portalGlobalShortcuts = new PortalGlobalShortcuts(this, m_events);
 #endif
     } else {
       m_events->addHandler(EventTypes::EISessionClosed, getEventTarget(), [this](const auto &) {
         handlePortalSessionClosed();
       });
+      m_sharedInput = new WaylandSharedInput(m_events, getEventTarget());
       m_portalRemoteDesktop = new PortalRemoteDesktop(this, m_events);
       // Create clipboard for remote desktop (secondary computer)
       m_clipboard = new EiClipboard(kClipboardClipboard);
@@ -86,13 +94,24 @@ EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal)
   }
 
   // disable sleep if the flag is set
-  if (Settings::value(Settings::Core::PreventSleep).toBool()) {
+  if (!captureOnly && Settings::value(Settings::Core::PreventSleep).toBool()) {
     m_powerManager.disableSleep();
   }
 }
 
+bool EiComputer::canShareInput() const
+{
+  return m_sharedInput && m_sharedInput->supported();
+}
+
+bool EiComputer::setSharedCapture(int enabled)
+{
+  return m_sharedInput ? m_sharedInput->configure(enabled, m_isOnComputer) : !enabled;
+}
+
 EiComputer::~EiComputer()
 {
+  delete m_sharedInput;
   m_events->adoptBuffer(nullptr);
   m_events->removeHandler(EventTypes::System, m_events->getSystemTarget());
 
@@ -403,6 +422,7 @@ void EiComputer::enable()
 
 void EiComputer::disable()
 {
+  if (m_sharedInput) m_sharedInput->configure(false, m_isOnComputer);
   m_activated = false;
 }
 
@@ -455,6 +475,7 @@ void EiComputer::stopEmulating() const
 
 void EiComputer::enter()
 {
+  if (m_sharedInput) m_sharedInput->focus(true);
   m_isOnComputer = true;
   if (!m_isPrimary && m_eiAbs) {
     // Emulation is started lazily by ensureEmulating() on the first injected
@@ -481,6 +502,7 @@ void EiComputer::leave()
   }
 
   m_isOnComputer = false;
+  if (m_sharedInput) m_sharedInput->focus(false);
 }
 
 bool EiComputer::setClipboard(ClipboardID id, const IClipboard *clipboard)
@@ -953,6 +975,7 @@ void EiComputer::handleConnectedToEisEvent(const Event &event)
   auto rc = ei_setup_backend_fd(m_ei, fd);
   if (rc != 0) {
     LOG_WARN("failed to set up ei: %s", strerror(-rc));
+    if (m_captureOnly) m_events->addEvent(Event(EventTypes::Quit));
   }
 }
 
@@ -1010,6 +1033,10 @@ void EiComputer::handleSystemEvent(const Event &)
       }
       break;
     case EI_EVENT_DISCONNECT:
+      if (m_captureOnly) {
+        m_events->addEvent(Event(EventTypes::Quit));
+        break;
+      }
       // We're using libei which emulates the various seat/device remove events
       // so by the time we get here our EiComputer should be in a neutral state.
       //
@@ -1029,6 +1056,7 @@ void EiComputer::handleSystemEvent(const Event &)
       this->handlePortalSessionClosed();
       break;
     case EI_EVENT_DEVICE_PAUSED:
+      if (m_captureOnly) m_events->addEvent(Event(EventTypes::WaylandInputReset, getEventTarget()));
       LOG_DEBUG("device %s is paused", ei_device_get_name(device));
       m_isEmulating = false;
       // a paused device is reset to neutral by the EIS side and sends no
@@ -1054,6 +1082,7 @@ void EiComputer::handleSystemEvent(const Event &)
       LOG_DEBUG("device %s started emulating", ei_device_get_name(device));
       break;
     case EI_EVENT_DEVICE_STOP_EMULATING:
+      if (m_captureOnly) m_events->addEvent(Event(EventTypes::WaylandInputReset, getEventTarget()));
       LOG_DEBUG("device %s stopped emulating", ei_device_get_name(device));
       break;
     case EI_EVENT_KEYBOARD_KEY:
