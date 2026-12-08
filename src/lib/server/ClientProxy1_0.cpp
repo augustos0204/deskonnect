@@ -244,11 +244,22 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
     const int selected = map.take("inputMasks").toObject().value(m_layoutSession).toInt(3);
     map.remove("localDevices");
     auto grants = map.take("inputGrants").toObject();
+    const auto tickets = map.take("audioTickets").toObject().value(m_layoutSession).toObject();
     const bool eligible = m_layoutAuthenticated && !map.value("external").toBool();
     const bool manager = map.take("managers").toObject().value(m_layoutSession).toString() == peer && eligible;
     map.insert("canRequestManager", eligible);
     map.insert("editable", manager);
     const auto incoming = deskonnect::layout::decode(QString::fromStdString(wire));
+    if (incoming.value("action") == "identify") {
+      m_audioCapable = eligible && incoming.value("audioVersion").toInt() == 1;
+      const auto requests = m_audioCapable ? incoming.value("audioRequests").toObject() : QJsonObject{};
+      if (requests != m_audioRequests) {
+        m_audioRequests = requests;
+        ipcSendToClient("audioRequests", deskonnect::layout::encode({{"requests", requests}, {"session", m_layoutSession}, {"peer", peer}}));
+      }
+    }
+    if (m_audioCapable && eligible && map.contains("audioOffers")) map.insert("audioTickets", tickets);
+    else { map.remove("audioOffers"); map.remove("audioSources"); }
     if (m_layoutAuthenticated && sharedInput && incoming.value("action") == "identify") {
       auto offer = incoming.value("inputOffer").toString();
       if (QUuid(offer).isNull()) offer.clear();

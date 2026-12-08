@@ -1,0 +1,45 @@
+# Áudio sob demanda
+
+No card local, escolha **Microfone** ou **Alto-falante** e o dispositivo físico a oferecer. No cliente também é possível escolher um dispositivo oferecido pelo servidor ou por outro cliente. No servidor, o botão correspondente no card do cliente permite aprovar ou revogar a rota. O seletor começa em **Desligado**. Uma rota de microfone leva a captura física até a entrada virtual do destinatário. Uma rota de alto-falante leva a reprodução do aplicativo até a saída física de quem a ofereceu.
+
+O áudio exige uma conexão Deskonnect autenticada entre os participantes. Cada rota negocia sua própria porta TCP no servidor. A política de firewall local precisa permitir conexões ao aplicativo desktop do servidor a partir dos clientes desejados. O núcleo mantém teclado e mouse no canal habitual. O áudio usa PCM de 16 bits a 48 kHz, mono para microfone e estéreo para reprodução, sem ajuste de ganho adicional. Cada participante pode usar uma fonte por tipo no próprio seletor. O servidor pode intermediar pares distintos e revogar cada rota.
+
+## Instalação
+
+- **Linux** requer uma sessão PipeWire com gerenciador de sessão e as ferramentas `pw-cat` e `pw-dump`. O helper acompanha o desktop. Os nós virtuais existem enquanto o processo da rota está ativo.
+- **macOS** inclui o instalador opcional `DeskonnectAudio.pkg` em `Deskonnect.app/Contents/Resources/Audio/`. Instale esse componente para receber dispositivos virtuais. A oferta de dispositivos físicos usa Core Audio. O macOS pode pedir acesso ao microfone na primeira captura. Após a instalação, reinicie a sessão de áudio ou o Mac caso o componente ainda não apareça como disponível no Deskonnect.
+- **Windows** usa WASAPI para os dispositivos físicos. Para habilitar os dispositivos virtuais, o pacote Windows precisa incluir o adaptador WaveRT assinado para a arquitetura instalada. Em um terminal elevado, execute `deskonnect-audio-endpoint.exe install-driver` junto aos arquivos instalados. `remove-driver` remove a instância do adaptador. O Windows gerencia o pacote no Driver Store.
+
+## Gerar os componentes
+
+O build desktop do macOS gera o plug-in HAL e o pacote opcional. `DESKONNECT_INSTALLER_IDENTITY` seleciona a identidade Developer ID Installer. `APPLE_CODESIGN_DEV` seleciona a identidade do binário. Builds locais usam assinatura ad hoc no plug-in.
+
+No Windows, use o ambiente de desenvolvimento do Visual Studio com SDK e WDK correspondentes. Os comandos abaixo preparam uma cópia do exemplo WaveRT da Microsoft na revisão usada pelo Deskonnect e compilam a solução localmente.
+
+```powershell
+python tauri-ui/native/audio/windows/prepare-driver.py build/audio-wdk
+msbuild build/audio-wdk/audio/simpleaudiosample/SimpleAudioSample.sln /m /p:Configuration=Release /p:Platform=x64
+```
+
+Para ARM64, selecione a plataforma ARM64. Conclua a assinatura do pacote antes de distribuí-lo. Ao configurar o desktop, forneça `-DDESKONNECT_WINDOWS_AUDIO_PACKAGE_DIR=<diretório>` apontando para `DeskonnectAudio.inf`, `DeskonnectAudio.cat` e `DeskonnectAudio.sys`. Builds sem esse pacote podem oferecer dispositivos físicos a uma máquina que tenha suporte virtual. [Exemplo WDK da Microsoft](https://github.com/microsoft/Windows-driver-samples/tree/bc620750290b6bd463a8168ade5e54255ab9cac7/audio/simpleaudiosample)
+
+## Testes locais
+
+Na raiz do projeto, os comandos a seguir exercitam os cards e o canal de mídia. O teste TLS usa Qt Network, OpenSSL, Python e endpoints de teste. A opção `--pipewire` acrescenta travessia com nós reais e verifica sua remoção após a queda do processo. Execute os testes PipeWire em uma sessão isolada com WirePlumber.
+
+```sh
+node --test tauri-ui/tests/discovery.test.cjs
+sh tauri-ui/tests/test-audio-link.sh --pipewire
+python3 tauri-ui/tests/pipewire_audio.py
+```
+
+O teste do HAL carrega o bundle compilado dentro do processo de teste e verifica enumeração, níveis PCM nas duas direções, propriedade da rota, revogação e expiração após perda do processo controlador.
+
+```sh
+clang++ -std=c++17 tauri-ui/tests/macos_audio_driver.cpp -framework CoreAudio -framework CoreFoundation -o /tmp/deskonnect-hal-test
+/tmp/deskonnect-hal-test build/desktop/lib/DeskonnectAudio.driver/Contents/MacOS/DeskonnectAudio
+```
+
+Na homologação do instalador em macOS e Windows, confira no seletor de um aplicativo que nenhum dispositivo está disponível antes da autorização. Ative cada tipo separadamente, envie um tom conhecido, teste o volume do aplicativo e o mute e revogue com o aplicativo aberto. Repita ao desconectar o dispositivo físico e ao encerrar abruptamente cada participante.
+
+Para testar a instalação já entregue, com o componente virtual instalado e as rotas em repouso, execute `python3 tauri-ui/tests/installed_audio.py <caminho-do-helper>`. O teste consulta os dispositivos enumerados pelo sistema, abre os dois endpoints virtuais sem acessar o microfone físico, encerra cada processo e verifica a remoção independente.

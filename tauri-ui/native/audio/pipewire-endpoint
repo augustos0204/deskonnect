@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+# One process owns one endpoint. PCM is signed 16-bit, native endian, 48 kHz.
+set -eu
+case "${1:-}" in
+  microphone) channels=1; mode=--record ;;
+  speaker) channels=2; mode=--playback ;;
+  virtual-microphone) channels=1; mode=--playback ;;
+  virtual-speaker) channels=2; mode=--record ;;
+  *) exit 64 ;;
+esac
+case "$1" in
+  virtual-*)
+    [ "$#" = 1 ] || exit 64
+    case "$1" in
+      virtual-microphone) class=Audio/Source; description="Deskonnect Microphone" ;;
+      virtual-speaker) class=Audio/Sink; description="Deskonnect Speaker" ;;
+    esac
+    target=0
+    properties="{\"node.name\":\"deskonnect.$1\",\"node.description\":\"$description\",\"media.class\":\"$class\",\"node.virtual\":true,\"priority.session\":1,\"object.linger\":false}"
+    ;;
+  *)
+    # Bind to the selected PipeWire object serial. Never fall back to the default.
+    [ "$#" = 2 ] || exit 64
+    case "$2" in ''|0|*[!0-9]*) exit 64 ;; esac
+    target="$2"
+    properties='{"node.dont-reconnect":true,"node.dont-fallback":true}'
+    ;;
+esac
+export LC_ALL=C
+# PipeWire releases before 1.6 use raw PCM implicitly for stdin/stdout.
+role="Deskonnect-$1"
+set --
+case "$(pw-cat --help)" in *--raw*) set -- --raw ;; esac
+exec pw-cat --verbose --media-role="$role" "$mode" "$@" --rate=48000 --channels="$channels" --format=s16 \
+  --latency=20ms --target="$target" --properties="$properties" -

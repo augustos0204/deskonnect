@@ -294,6 +294,9 @@ ServerProxy::ConnectionResult ServerProxy::parseMessage(const uint8_t *code)
     m_inputLease.start();
     if (!m_client->canShareInput()) remote.remove("inputSupported");
     setInputCapture(m_client->canShareInput() && !offer.isEmpty() && map.value("inputSupported").toBool() && map.value("inputGranted").toString() == offer ? devices & map.value("activeDevices").toInt(3) : 0);
+    const auto audioHost = m_client->authenticatedAudioHost();
+    if (audioHost.empty()) { remote.remove("audioOffers"); remote.remove("audioTickets"); remote.remove("audioSources"); }
+    else if (remote.contains("audioOffers")) remote.insert("audioHost", QString::fromStdString(audioHost));
     m_peerWantsIdentity = map.value("machineDetails").toBool();
     ipcSendToClient("remoteLayout", deskonnect::layout::encode(remote));
     return ConnectionResult::Okay;

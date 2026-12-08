@@ -647,3 +647,27 @@ test("oferta e revogação de entradas acompanham a sessão negociada", async t 
   device(0,"mouse").click();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"inputDevice",local:true,device:1,enabled:false});
 });
+
+test("áudio exige escolha local e aprovação da solicitação específica no servidor", async t => {
+  const {page,doc,calls,callbacks,profile} = await desktop(() => ({}));
+  t.after(() => page.window.close());
+  const draw = s => callbacks["desktop-update"]({payload:{type:"state",value:{...profile,process:"Started",...s}}});
+  const audio = {supported:true,virtual:true,devices:[{id:"31",kind:"microphone",name:"USB"}],selected:{},peers:{}};
+  const screens = [{name:"Host",local:true,row:0,column:0},{name:"Studio",local:false,row:0,column:1}];
+  const remote = {peer:"Studio",revision:"1",screens,audioOffers:{speaker:true}};
+  draw({connection:"Connected",audio,remoteMap:{...remote,audioOffers:undefined}});
+  assert.equal(doc.querySelector('[data-input="speaker"]'),null);
+  draw({connection:"Connected",audio,remoteMap:remote});
+  const mic = doc.querySelector('[data-input="microphone"]');
+  assert.equal(mic.getAttribute("aria-pressed"),"false");
+  mic.click();
+  assert.equal(doc.getElementById("audioDevice").value,"");
+  doc.getElementById("audioDevice").value="31";
+  doc.getElementById("audioApply").click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"audioSelect",kind:"microphone",device:"31"});
+  draw({name:"Host",mode:"server",screens,clients:["Studio"],audio:{...audio,peers:{abc:{peer:"Studio",requests:{microphone:{id:"request",offer:true}}}}}});
+  const approve = [...doc.querySelectorAll('[data-input="microphone"]')].find(el => el.dataset.status === "pending");
+  assert.ok(approve);
+  approve.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"audioApprove",kind:"microphone",session:"abc",id:"request",enabled:true});
+});

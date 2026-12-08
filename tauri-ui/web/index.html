@@ -119,6 +119,12 @@
       <p id="mapNote" class="empty" hidden></p>
       <p id="moveStatus" role="status"></p>
       <button type="button" id="requestManager" hidden>Solicitar permissão para organizar telas</button>
+      <dialog id="audioDialog" aria-labelledby="audioTitle">
+        <header><h2 id="audioTitle"></h2><button data-close>Fechar</button></header>
+        <label>Dispositivo <select id="audioDevice"></select></label>
+        <p id="audioInstallHint" hidden>Instale o componente de áudio virtual para usar dispositivos de outro computador.</p>
+        <button type="button" id="audioApply">Aplicar</button>
+      </dialog>
       <dialog id="connections" aria-labelledby="connectionsTitle"><header><h2 id="connectionsTitle">Conexões</h2><button data-close>Fechar</button></header>
         <ul id="peers"></ul><div id="managers"></div><footer><button id="restart" data-action="restart" hidden>Reiniciar sessão</button></footer>
       </dialog>

@@ -114,6 +114,8 @@ protected:
 private:
   using MessageParser = bool (ClientProxy1_0::*)(const uint8_t *);
 
+  bool m_audioCapable = false;
+  QJsonObject m_audioRequests;
   QString m_inputOffer;
   EventQueueTimer *m_inputWatch = nullptr;
   QElapsedTimer m_inputLease;

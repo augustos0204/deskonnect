@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["ja"] = {
+  "Microfone": "マイク",
+  "Alto-falante": "スピーカー",
+  "Dispositivo": "デバイス",
+  "Desligado": "オフ",
+  "Usar dispositivo do servidor": "サーバーのデバイスを使用",
+  "Usar de {name}": "{name} のデバイスを使用",
+  "Receber de {name}": "{name} から受信",
+  "Compartilhar com {name}": "{name} と共有",
+  "De {source} para {target}": "{source} から {target} へ",
+  "Instale o componente de áudio virtual para usar dispositivos de outro computador.": "別のコンピューターのデバイスを使用するには、仮想オーディオコンポーネントをインストールしてください。",
   "Retirar oferta": "提供を取り消す",
   "Oferecer": "提供する",
   "Ativar": "有効にする",

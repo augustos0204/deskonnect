@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["zh"] = {
+  "Microfone": "麦克风",
+  "Alto-falante": "扬声器",
+  "Dispositivo": "设备",
+  "Desligado": "关闭",
+  "Usar dispositivo do servidor": "使用服务器设备",
+  "Usar de {name}": "使用 {name} 的设备",
+  "Receber de {name}": "从 {name} 接收",
+  "Compartilhar com {name}": "与 {name} 共享",
+  "De {source} para {target}": "从 {source} 到 {target}",
+  "Instale o componente de áudio virtual para usar dispositivos de outro computador.": "请安装虚拟音频组件以使用其他计算机的设备。",
   "Retirar oferta": "撤回提供",
   "Oferecer": "提供",
   "Ativar": "启用",

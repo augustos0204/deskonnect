@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["en"] = {
+  "Microfone": "Microphone",
+  "Alto-falante": "Speaker",
+  "Dispositivo": "Device",
+  "Desligado": "Off",
+  "Usar dispositivo do servidor": "Use server device",
+  "Usar de {name}": "Use from {name}",
+  "Receber de {name}": "Receive from {name}",
+  "Compartilhar com {name}": "Share with {name}",
+  "De {source} para {target}": "From {source} to {target}",
+  "Instale o componente de áudio virtual para usar dispositivos de outro computador.": "Install the virtual audio component to use devices from another computer.",
   "Retirar oferta": "Withdraw offer",
   "Oferecer": "Offer",
   "Ativar": "Enable",

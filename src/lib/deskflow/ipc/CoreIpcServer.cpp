@@ -45,6 +45,10 @@ void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &co
         m_inputController = nullptr;
         auto &box = deskonnect::layout::mailbox();
         QMutexLocker lock(&box.mutex);
+        box.snapshot.remove("audioTickets");
+        box.snapshot.remove("audioOffers");
+        box.snapshot.remove("audioSources");
+        box.identity.remove("audioRequests");
         box.snapshot.remove("inputGrants");
         box.identity.remove("inputOffer");
         deskonnect::input::capturing.store(false);

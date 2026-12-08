@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 #include "DesktopSession.h"
+#include "audio/AudioSession.h"
 #include "deskflow/ipc/LayoutChannel.h"
 #include "common/PlatformInfo.h"
 #include "common/LogLevel.h"
@@ -246,6 +247,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   std::optional<ServerConfig> candidate;
   QString reloadId;
   QString serverProduct;
+  AudioSession audio(&app);
   QJsonObject inputOffers, inputGrants, inputMasks;
   int localDevices = 3, offeredDevices = 0;
   QString inputOffer;
@@ -259,7 +261,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   bool shareUser = Settings::value(shareKey).toBool();
   QJsonObject localMonitor, deskFocus;
   auto localIdentity = [&] {
-    return QJsonObject{{"inputOffer", inputOffer}, {"offeredDevices", offeredDevices}, {"feedback", true}, {"feedbackVersion", 2}, {"selector", true}, {"monitor", localMonitor}, {"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
+    return QJsonObject{{"audioVersion", audio.supported() ? 1 : 0}, {"audioRequests", audio.identity()}, {"inputOffer", inputOffer}, {"offeredDevices", offeredDevices}, {"feedback", true}, {"feedbackVersion", 2}, {"selector", true}, {"monitor", localMonitor}, {"product", "deskonnect"}, {"os", deskflow::platform::operatingSystem()}, {"hostname", QSysInfo::machineHostName()},
                        {"user", shareUser ? localUser : QString()}};
   };
   QTimer reloadRetry;
@@ -307,13 +309,18 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     QJsonObject map{{"focus", focus}, {"machines", machines}, {"since", connectedSince}, {"startedAt", startedAt},
                     {"bounds", bounds}, {"machineDetails", true}, {"revision", revision}, {"screens", screens}, {"external", config.useExternalConfig()},
                     {"clients", QJsonArray::fromStringList(connectedClients)}, {"inputGrants", inputGrants}, {"inputMasks", inputMasks}, {"localDevices", localDevices}, {"receipts", receipts}, {"managers", managers}};
+    if (server && audio.supported()) {
+      map.insert("audioOffers", audio.offers());
+      map.insert("audioSources", audio.peerSources());
+      map.insert("audioTickets", audio.tickets());
+    }
     if (server && core.isStarted()) {
       const auto wire = deskonnect::layout::encode(map);
       if (wire != lastPublished && core.sendLayout("layoutPublish", wire)) lastPublished = wire;
     }
     const auto editor = config.editorOptions();
     sendEvent("state", QJsonObject{
-        {"configSource", configSource()}, {"application", applicationOptions()}, {"languages", controllerLanguages()}, {"network", networkOptions()}, {"diagnostics", diagnosticOptions()}, {"serverOptions", editor}, {"editorRevision", editorRevision(editor)},
+        {"audio", audio.state()}, {"configSource", configSource()}, {"application", applicationOptions()}, {"languages", controllerLanguages()}, {"network", networkOptions()}, {"diagnostics", diagnosticOptions()}, {"serverOptions", editor}, {"editorRevision", editorRevision(editor)},
         {"process", QString::fromLatin1(process)}, {"connection", QString::fromLatin1(connection)},
         {"mode", core.mode() == Settings::CoreMode::Server ? "server" : "client"},
         {"clientOptions", clientOptions(false)}, {"clientDefaults", clientOptions(true)}, {"writable", Settings::isWritable()},
@@ -327,6 +334,9 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
         {"tls", Settings::value(Settings::Security::TlsEnabled).toBool()}
     });
   };
+  audio.changed = publish;
+  audio.discover();
+  audio.error = [&](const QString &reason) { sendEvent("error", reason); };
   QObject::connect(&core, &CoreProcess::daemonIpcClientConnectionFailed, &app, [&] {
     daemonOffline = true;
     publish();
@@ -427,6 +437,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       Settings::setValue(Settings::Gui::AutoStartCore, true);
     }
     if (state == ProcessState::Stopped) {
+      audio.reset();
       deskFocus = {};
       localMonitor = {};
       sendEvent("screenSelector", QJsonObject{});
@@ -470,6 +481,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, [&](auto state) {
     if (state != deskflow::core::ConnectionState::Connected) {
       remoteMap = {};
+      if (core.mode() == Settings::CoreMode::Client) audio.reset();
       inputOffer.clear();
       offeredDevices = 0;
       core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
@@ -522,13 +534,18 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     }
     if (command == "remoteLayout" && core.mode() == Settings::CoreMode::Client &&
         core.connectionState() == deskflow::core::ConnectionState::Connected) {
+      const auto tickets = data.take("audioTickets").toObject();
+      const auto audioHost = data.take("audioHost").toString();
+      audio.reconcile(audioHost, tickets);
       remoteMap = data;
       if (data.value("sentAt").isDouble())
         remoteMap.insert("clockOffset", QDateTime::currentMSecsSinceEpoch() - data.value("sentAt").toInteger());
     } else if (core.mode() == Settings::CoreMode::Server) {
       const auto session = data.value("session").toString();
       const auto peer = data.value("peer").toString();
-      if (command == "clientProduct" && connectedClients.contains(peer)) {
+      if (command == "audioRequests" && connectedClients.contains(peer) && !QUuid(session).isNull()) {
+        audio.identify(session, peer, data.value("requests").toObject());
+      } else if (command == "clientProduct" && connectedClients.contains(peer)) {
         auto info = identities.value(peer).toObject();
         info.insert("product", data.value("product"));
         identities.insert(peer, info);
@@ -545,6 +562,7 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       } else if (command == "layoutReloaded" && candidate && data.value("id") == reloadId)
         finishApply(data.value("applied").toBool());
       else if (command == "layoutPeerLeft") {
+        audio.leave(session);
         inputOffers.remove(session);
         inputMasks.remove(session);
         inputGrants.remove(session);
@@ -643,6 +661,17 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       localMonitor = request.value("monitor").toObject();
       core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
       publish();
+    } else if (action == "audioDevices") {
+      audio.discover();
+    } else if (action == "audioSelect" && core.isStarted()) {
+      const bool server = core.mode() == Settings::CoreMode::Server;
+      if (server || remoteMap.contains("audioOffers")) {
+        audio.select(request.value("kind").toString(), request.value("device").toString(), server);
+        if (!server) core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
+      }
+    } else if (action == "audioApprove" && core.mode() == Settings::CoreMode::Server && core.isStarted()) {
+      audio.approve(request.value("session").toString(), request.value("kind").toString(), request.value("id").toString(),
+                    request.value("enabled").toBool(), Settings::value(Settings::Security::Certificate).toString());
     } else if (action == "offerInput" && core.mode() == Settings::CoreMode::Client && remoteMap.value("inputSupported").toBool()) {
       const int device = request.value("device").toInt(3);
       if (device < 1 || device > 3) return;

@@ -1,0 +1,125 @@
+--- a/audio/simpleaudiosample/Source/Main/adapter.cpp
++++ b/audio/simpleaudiosample/Source/Main/adapter.cpp
+@@ -24,0 +25 @@
++#include "DriverControl.inc"
+@@ -341,0 +343 @@
++    dkHook(DriverObject);
+@@ -745,8 +747 @@
+-    ntStatus = InstallAllRenderFilters(DeviceObject, Irp, pAdapterCommon);
+-    IF_FAILED_JUMP(ntStatus, Exit);
+-
+-    //
+-    // Install wave+topology filters for capture devices
+-    //
+-    ntStatus = InstallAllCaptureFilters(DeviceObject, Irp, pAdapterCommon);
+-    IF_FAILED_JUMP(ntStatus, Exit);
++    ntStatus = dkAttach(DeviceObject->DriverObject, pAdapterCommon);
+@@ -827,0 +823 @@
++            dkDetach(ext->m_pCommon);
+--- a/audio/simpleaudiosample/Source/Main/minwavertstream.h
++++ b/audio/simpleaudiosample/Source/Main/minwavertstream.h
+@@ -85,0 +86,2 @@
++    ULONG m_audioGeneration;
++    volatile LONG m_audioProtected;
+--- a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
++++ b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
+@@ -2,0 +3,2 @@
++ULONG DkGeneration(bool speaker);
++void DkTransfer(bool speaker, ULONG generation, bool push, UCHAR *data, ULONG length);
+@@ -270,0 +273,2 @@
++    m_audioGeneration = DkGeneration(!Capture_);
++    m_audioProtected = 0;
+@@ -1367,3 +1371,2 @@
+-        if (!g_DoNotCreateDataFiles)
+-        {
+-            // Read from buffer and write to a file.
++        if (!InterlockedCompareExchange(&m_audioProtected, 0, 0))
++        {
+@@ -1416 +1419 @@
+-        m_ToneGenerator.GenerateSine(m_pDmaBuffer + bufferOffset, runWrite);
++        DkTransfer(false, m_audioGeneration, false, m_pDmaBuffer + bufferOffset, runWrite);
+@@ -1448 +1451 @@
+-        m_SaveData.WriteData(m_pDmaBuffer + bufferOffset, runWrite);
++        DkTransfer(true, m_audioGeneration, true, m_pDmaBuffer + bufferOffset, runWrite);
+@@ -1506 +1509 @@
+-    m_SaveData.Disable(drmRights->CopyProtect);
++    InterlockedExchange(&m_audioProtected, drmRights->CopyProtect || drmRights->DigitalOutputDisable);
+--- a/audio/simpleaudiosample/Source/Filters/micarraywavtable.h
++++ b/audio/simpleaudiosample/Source/Filters/micarraywavtable.h
+@@ -21,3 +21,3 @@
+-#define MICARRAY_RAW_CHANNELS                   2       // Channels for raw mode
+-#define MICARRAY_DEVICE_MAX_CHANNELS            2       // Max channels overall
+-#define MICARRAY_32_BITS_PER_SAMPLE_PCM         32      // 32 Bits Per Sample
++#define MICARRAY_RAW_CHANNELS                   1       // Channels for raw mode
++#define MICARRAY_DEVICE_MAX_CHANNELS            1       // Max channels overall
++#define MICARRAY_BITS_PER_SAMPLE_PCM         16      // 32 Bits Per Sample
+@@ -48,0 +49,3 @@
++                1,
++                48000,
++                96000,
+@@ -50,4 +53 @@
+-                48000,
+-                384000,
+-                8,
+-                32,
++                16,
+@@ -56,2 +56,2 @@
+-            32,
+-            KSAUDIO_SPEAKER_STEREO,
++            16,
++            KSAUDIO_SPEAKER_MONO,
+@@ -117,2 +117,2 @@
+-        MICARRAY_32_BITS_PER_SAMPLE_PCM,
+-        MICARRAY_32_BITS_PER_SAMPLE_PCM,
++        MICARRAY_BITS_PER_SAMPLE_PCM,
++        MICARRAY_BITS_PER_SAMPLE_PCM,
+--- a/audio/simpleaudiosample/Source/Main/Main.vcxproj
++++ b/audio/simpleaudiosample/Source/Main/Main.vcxproj
+@@ -83 +83 @@
+-      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
++      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\wdmsec.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
+@@ -108 +108 @@
+-      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
++      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\wdmsec.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
+@@ -133 +133 @@
+-      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
++      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\wdmsec.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
+@@ -158 +158 @@
+-      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
++      <AdditionalDependencies>%(AdditionalDependencies);$(DDK_LIB_PATH)\portcls.lib;$(DDK_LIB_PATH)\wdmsec.lib;$(DDK_LIB_PATH)\stdunk.lib;$(DDK_LIB_PATH)\libcntpr.lib</AdditionalDependencies>
+@@ -182 +182 @@
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>DeskonnectAudio</TargetName>
+@@ -185 +185 @@
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>DeskonnectAudio</TargetName>
+@@ -188 +188 @@
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>DeskonnectAudio</TargetName>
+@@ -191 +191 @@
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>DeskonnectAudio</TargetName>
+--- a/audio/simpleaudiosample/Source/Filters/speakertoptable.h
++++ b/audio/simpleaudiosample/Source/Filters/speakertoptable.h
+@@ -161,3 +161 @@
+-    {   PCFILTER_NODE,            KSPIN_TOPO_WAVEOUT_SOURCE,    KSNODE_TOPO_VOLUME,     1 },
+-    {   KSNODE_TOPO_VOLUME,       0,                          KSNODE_TOPO_MUTE,       1 },
+-    {   KSNODE_TOPO_MUTE,         0,                          PCFILTER_NODE,          KSPIN_TOPO_LINEOUT_DEST }
++    { PCFILTER_NODE, KSPIN_TOPO_WAVEOUT_SOURCE, PCFILTER_NODE, KSPIN_TOPO_LINEOUT_DEST }
+@@ -198,2 +196,2 @@
+-  SIZEOF_ARRAY(SpeakerTopologyNodes),           // NodeCount
+-  SpeakerTopologyNodes,                         // Nodes
++  0,           // NodeCount
++  NULL,                         // Nodes
+--- a/audio/simpleaudiosample/Source/Filters/micarray1toptable.h
++++ b/audio/simpleaudiosample/Source/Filters/micarray1toptable.h
+@@ -147,3 +147 @@
+-    {   PCFILTER_NODE,            KSPIN_TOPO_MIC_ELEMENTS,    KSNODE_TOPO_VOLUME,     1 },
+-    {   KSNODE_TOPO_VOLUME,       0,                          KSNODE_TOPO_MUTE,       1 },
+-    {   KSNODE_TOPO_MUTE,         0,                          PCFILTER_NODE,          KSPIN_TOPO_BRIDGE }
++    { PCFILTER_NODE, KSPIN_TOPO_MIC_ELEMENTS, PCFILTER_NODE, KSPIN_TOPO_BRIDGE }
+@@ -202,2 +200,2 @@
+-  SIZEOF_ARRAY(MicArray1TopologyNodes),         // NodeCount
+-  MicArray1TopologyNodes,                       // Nodes
++  0,         // NodeCount
++  NULL,                       // Nodes

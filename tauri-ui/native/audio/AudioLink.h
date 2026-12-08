@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+#pragma once
+#include <QObject>
+#include <QJsonObject>
+#include <QPointer>
+#include <QProcess>
+#include <QSslServer>
+#include <QSslSocket>
+#include <QTimer>
+#include <functional>
+
+// A single approved route owns a TLS stream and a local PCM endpoint.
+class AudioLink final : public QObject
+{
+public:
+  AudioLink(QString kind, QString device, QString program, QObject *parent);
+  ~AudioLink() override;
+  QJsonObject listen(const QString &pem);
+  bool usesLocalDevice() const { return !m_device.isEmpty(); }
+  void relayTo(AudioLink *other, bool receivePcm);
+  bool dial(const QString &host, const QJsonObject &ticket);
+  std::function<void(QString)> failed;
+  std::function<void()> active;
+private:
+  void attach(QSslSocket *socket);
+  void receive();
+  void pumpRelay();
+  void sendPcm(const QByteArray &bytes);
+  QPointer<AudioLink> m_relay;
+  bool m_receivePcm = false;
+  void startEndpoint();
+  void stop(const QString &reason);
+  QString m_kind, m_device, m_program;
+  QByteArray m_token;
+  QSslServer m_server;
+  QPointer<QSslSocket> m_socket;
+  QProcess m_worker;
+  QTimer m_deadline;
+  bool m_peerReady = false, m_authenticated = false, m_ready = false, m_stopped = false, m_listening = false;
+  bool sending() const;
+};

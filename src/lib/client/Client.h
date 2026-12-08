@@ -167,6 +167,7 @@ public:
 
   // IComputer overrides
   bool canShareInput() const;
+  std::string authenticatedAudioHost() const;
   bool setSharedCapture(int enabled);
   void *getEventTarget() const final;
   bool getClipboard(ClipboardID id, IClipboard *) const override;

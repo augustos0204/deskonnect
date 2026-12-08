@@ -299,6 +299,22 @@ void ClientProxyTests::layoutNegotiation()
   stream->incoming = QByteArray(reinterpret_cast<const char *>(&length), sizeof(length)) + forged;
   QVERIFY(peer.poll());
   QVERIFY(stream->take().isEmpty());
+  auto &snapshot = deskonnect::layout::mailbox().snapshot;
+  snapshot.insert("audioOffers", QJsonObject{{"microphone", true}});
+  const QJsonObject ownTicket{{"token", "session-bound"}};
+  snapshot.insert("audioTickets", QJsonObject{{peer.layoutSession(), ownTicket}});
+  QVERIFY(!readMap(second, secondStream).contains("audioOffers"));
+  auto identifyAudio = [&](Peer &client, CapturingStream *transport) {
+    const auto message = deskonnect::layout::encode({{"action", "identify"}, {"audioVersion", 1}}).toLatin1();
+    const auto size = qToBigEndian(quint32(message.size()));
+    transport->incoming = QByteArray(reinterpret_cast<const char *>(&size), sizeof(size)) + message;
+    if (!client.poll()) return QJsonObject{};
+    return deskonnect::layout::decode(QString::fromLatin1(transport->take().mid(8)));
+  };
+  QCOMPARE(identifyAudio(peer, stream).value("audioTickets").toObject(), ownTicket);
+  QVERIFY(identifyAudio(reconnected, reconnectedStream).value("audioTickets").toObject().isEmpty());
+  second.offerLayout("second", false);
+  QVERIFY(!identifyAudio(second, secondStream).contains("audioOffers"));
   stream->incoming = QByteArray::fromHex("7fffffff");
   QVERIFY(!peer.poll());
   deskonnect::layout::mailbox().snapshot = {};

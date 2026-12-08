@@ -197,6 +197,11 @@ size_t Client::getMaximumClipboardReceiveSizeBytes() const
   return m_maximumClipboardSize * 1024;
 }
 
+std::string Client::authenticatedAudioHost() const
+{
+  return m_useSecureNetwork && m_serverAddress.getAddress() ? ARCH->addrToString(m_serverAddress.getAddress()) : std::string{};
+}
+
 bool Client::canShareInput() const { return m_computer->canShareInput(); }
 bool Client::setSharedCapture(int enabled) { return m_computer->setSharedCapture(enabled); }
 

@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["ko"] = {
+  "Microfone": "마이크",
+  "Alto-falante": "스피커",
+  "Dispositivo": "장치",
+  "Desligado": "꺼짐",
+  "Usar dispositivo do servidor": "서버 장치 사용",
+  "Usar de {name}": "{name}의 장치 사용",
+  "Receber de {name}": "{name}에서 받기",
+  "Compartilhar com {name}": "{name}와 공유",
+  "De {source} para {target}": "{source}에서 {target}(으)로",
+  "Instale o componente de áudio virtual para usar dispositivos de outro computador.": "다른 컴퓨터의 장치를 사용하려면 가상 오디오 구성 요소를 설치하세요.",
   "Retirar oferta": "제공 취소",
   "Oferecer": "제공",
   "Ativar": "활성화",

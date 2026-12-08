@@ -409,7 +409,35 @@ $("requestManager").addEventListener("click", async () => {
 const inputSymbols = {
   mouse:'<rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 5v4"/>',
   keyboard:'<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8"/>',
+  microphone:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/>',
+  speaker:'<path d="M3 9h4l6-5v16l-6-5H3zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
   permission:'<path d="M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5z"/><path d="m8 11 3 3 5-6"/>'
+};
+function refreshAudioDialog(s, initial = false) {
+  const dialog = $("audioDialog");
+  if (!dialog.open && !initial) return;
+  if (!s.audio?.supported || s.process !== "Started") { if (dialog.open) dialog.close(); return; }
+  $("audioInstallHint").hidden = !!s.audio.virtual;
+  const kind = dialog.dataset.kind;
+  const select = $("audioDevice");
+  const options = [["", t("Desligado")]];
+  if (s.audio?.virtual && s.remoteMap?.audioOffers?.[kind]) options.push(["remote", t("Usar dispositivo do servidor")]);
+  for (const source of Object.values(s.remoteMap?.audioSources || {})) {
+    if (s.audio?.virtual && source.peer !== s.remoteMap.peer && source.offers?.[kind])
+      options.push(["peer:" + source.offers[kind], t("Usar de {name}", {name:source.peer})]);
+  }
+  for (const d of s.audio?.devices || []) if (d.kind === kind) options.push([d.id, d.name]);
+  const key = JSON.stringify(options);
+  if (initial || key !== select.dataset.options) {
+    const previous = initial ? s.audio?.selected?.[kind] : select.value;
+    select.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
+    select.value = options.some(([id]) => id === previous) ? previous : "";
+    select.dataset.options = key;
+  }
+}
+$("audioApply").onclick = () => {
+  send({action:"audioSelect", kind:$("audioDialog").dataset.kind, device:$("audioDevice").value});
+  $("audioDialog").close();
 };
 function drawInputButtons(screen, piece, s, server, remote) {
   const entry = server && !piece.local && Object.entries(s.inputOffers || {}).find(([,v]) => v.peer === piece.name);
@@ -417,8 +445,11 @@ function drawInputButtons(screen, piece, s, server, remote) {
   const ownServer = server && piece.local && s.process === "Started";
   const ownClient = !server && piece.local && remote?.inputSupported;
   const approved = offer ? s.inputGrants?.[session] === offer.offer : !!s.inputOffer && remote?.inputGranted === s.inputOffer;
+  const audio = s.audio;
+  const audioOwn = audio?.supported && piece.local && (ownServer || remote?.audioOffers);
+  const remoteAudio = server && !piece.local && Object.entries(audio?.peers || {}).find(([, v]) => v.peer === piece.name);
   let group = screen.querySelector(".input-bubbles");
-  if (!ownServer && !ownClient && !offer) { group?.remove(); return; }
+  if (!ownServer && !ownClient && !offer && !audioOwn && !remoteAudio) { group?.remove(); return; }
   if (!group) {
     group = document.createElement("div"); group.className = "input-bubbles";
     group.addEventListener("pointerdown", () => { screen.draggable = false; });
@@ -434,14 +465,41 @@ function drawInputButtons(screen, piece, s, server, remote) {
     }
     node.title = label; node.setAttribute("aria-label", label);
     node.setAttribute("aria-pressed", String(pressed)); node.dataset.status = status;
-    node.disabled = !request; node.onclick = request ? () => send(request) : null;
+    node.disabled = !request; node.onclick = typeof request === "function" ? request : request ? () => send(request) : null;
   }
+  for (const [kind, name] of [["speaker", t("Alto-falante")], ["microphone", t("Microfone")]]) {
+    const req = remoteAudio?.[1]?.requests?.[kind];
+    if (!audioOwn && !req) { group.querySelector('[data-input="' + kind + '"]')?.remove(); continue; }
+    if (audioOwn) {
+      const selected = !!audio.selected?.[kind];
+      button(kind, name, selected, audio.active?.[kind] ? "active" : selected ? "pending" : "idle", () => {
+        $("audioDialog").dataset.kind = kind;
+        $("audioTitle").textContent = name;
+        refreshAudioDialog(s, true);
+        $("audioDialog").showModal();
+        send({action:"audioDevices"});
+      });
+    } else {
+      const session = remoteAudio[0];
+      const routes = (audio.routes || []).filter(r => r.kind === kind);
+      const route = routes.find(r => r.session === session || r.source === session);
+      const granted = !!route;
+      const allowed = granted || (req.offer ? audio.virtual && !routes.some(r => r.usesLocalVirtual) : req.source || audio.selected?.[kind]);
+      const source = req.source && Object.values(audio.peers).find(p => p.requests?.[kind]?.id === req.source);
+      const label = source ? t("De {source} para {target}", {source:source.peer, target:piece.name}) : req.offer ? t("Receber de {name}", {name:piece.name}) : t("Compartilhar com {name}", {name:piece.name});
+      button(kind, [name, label, t(granted ? "Revogar" : "Permitir")].join(" · "), granted,
+        route?.active ? "active" : "pending",
+        allowed ? {action:"audioApprove", kind, session, id:req.id, enabled:!granted} : null);
+    }
+  }
+  if (!offer) group.querySelector('[data-input="permission"]')?.remove();
   if (offer) {
     button("permission", t(approved ? "Revogar mouse e teclado de {name}" : "Permitir mouse e teclado de {name}", {name:piece.name}),
       approved, approved ? "permission" : "pending",
       {action:"grantInput", session, offer:offer.offer, enabled:!approved});
   }
   for (const [key, device, name] of [["mouse",1,t("Mouse")],["keyboard",2,t("Teclado")]]) {
+    if (!offer && !ownClient && !ownServer) { group.querySelector('[data-input="' + key + '"]')?.remove(); continue; }
     const offered = !!((offer ? offer.devices ?? 3 : s.offeredDevices ?? (s.inputOffer ? 3 : 0)) & device);
     const selected = !!((ownServer ? s.localDevices ?? 3 : offer ? s.inputMasks?.[session] ?? 3 : remote?.activeDevices ?? 3) & device);
     const on = selected && (ownServer || approved && offered);
@@ -456,6 +514,7 @@ function drawInputButtons(screen, piece, s, server, remote) {
   }
 }
 function drawDesk(s) {
+  refreshAudioDialog(s);
   const server = s.mode === "server" && mode() === "server";
   const remote = !server && s.mode === "client" && s.connection === "Connected" &&
     s.remoteMap?.revision && Array.isArray(s.remoteMap.screens) ? s.remoteMap : null;
