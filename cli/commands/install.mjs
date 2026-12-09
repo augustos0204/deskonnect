@@ -32,24 +32,30 @@ export async function run(args) {
   if (process.platform !== 'win32' && (flags.has('--service') || flags.has('--no-service')))
     throw new Error('A opção de serviço requer Windows.');
   const service = process.platform === 'win32' && !flags.has('--no-service');
-  const log = setupLogger(process.stderr, process.env, service ? {heading: 'Instalação com serviço', service: true} : {});
+  const interactive = process.stdin.isTTY && process.stderr.isTTY && !process.env.CI;
+  const audio = Boolean(flags.has('--audio') || interactive);
+  const log = setupLogger(process.stderr, process.env, {
+    ...(service ? {heading: 'Instalação com serviço', service} : {}), audio
+  });
+  let installed;
   try {
-    log.success(await installDeskonnect(log, {service}));
+    installed = await installDeskonnect(log, {service});
+    if (audio) {
+      log.next();
+      if (flags.has('--audio') || (log.interactive ? await log.askAudio() : await askAboutAudio())) {
+        const target = path.resolve(process.platform === 'darwin' ? 'Deskonnect.app' : 'Deskonnect');
+        log.output('Verificando componentes de áudio…');
+        const result = await setupAudio(process.platform, target, {log});
+        log.output(result);
+        installed += '\n' + result;
+      } else {
+        log.stageResult('Áudio virtual dispensado');
+      }
+    }
+    log.success(installed);
+    return 0;
   } catch (error) {
-    log.fail(error);
+    log.fail(installed ? new Error('Aplicativo instalado. Setup de áudio pendente. ' + error.message) : error);
     return 1;
   }
-  const interactive = process.stdin.isTTY && process.stderr.isTTY && !process.env.CI;
-  if (flags.has('--audio') || (interactive && await askAboutAudio())) {
-    try {
-      const target = path.resolve(process.platform === 'darwin' ? 'Deskonnect.app' : 'Deskonnect');
-      console.error(setupAudio(process.platform, target));
-    } catch (error) {
-      console.error('Aplicativo instalado. Setup de áudio pendente. ' + error.message);
-      return 1;
-    }
-  } else {
-    console.error('Para preparar também o áudio virtual, use deskonnect install --audio.');
-  }
-  return 0;
 }

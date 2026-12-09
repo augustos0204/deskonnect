@@ -92,6 +92,7 @@ int main(int argc, char **argv)
   if (mode == "virtual-microphone" || mode == "virtual-speaker") return virtualMacEndpoint(mode);
   constexpr auto backend = ma_backend_coreaudio;
 #else
+  if (mode == "driver-status") return windowsAudioDriverInstalled() ? 0 : 1;
   if (mode == "install-driver" || mode == "remove-driver") return configureWindowsAudioDriver(mode == "install-driver");
   constexpr auto backend = ma_backend_wasapi;
   _setmode(_fileno(stdin), _O_BINARY);

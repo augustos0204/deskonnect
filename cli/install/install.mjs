@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 
 const here = import.meta.dirname;
 const windowsSetupCommand = 'npx deskonnect prepare-windows';
-async function command(cmd, args, env, cwd, log) {
+export async function command(cmd, args, env, cwd, log) {
   if (!log?.interactive) return run(cmd, args, env, cwd);
   const result = await streamProcess(cmd, args, {env, cwd}, log);
   if (result.error) throw result.error;

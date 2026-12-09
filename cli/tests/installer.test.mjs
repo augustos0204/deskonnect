@@ -524,3 +524,25 @@ test('Ctrl+C from raw keyboard input restores the panel and exits with status 13
   assert.match(result.stdout, /\x1b\[\?25h\x1b\[\?1049l/);
   assert.match(result.stderr, /raw=false/);
 });
+
+test('audio choice and setup stay inside the terminal panel through the final result', async () => {
+  for (const [answer, accepted] of [['s', true], ['n', false], ['\r', false]]) {
+    let text = '';
+    const input = new PassThrough();
+    input.isTTY = true;
+    input.setRawMode = value => { input.isRaw = value; };
+    const log = setupLogger({isTTY: true, columns: 80, rows: 24, write(s) { text += s; }},
+      {NO_COLOR: ''}, {service: true, audio: true}, {input});
+    log.banner();
+    try {
+      for (let i = 0; i < 7; i++) log.next();
+      const result = log.askAudio();
+      assert.match(text, /virtuais\? \[s\/N\]/);
+      assert.doesNotMatch(text, /\x1b\[\?1049l/);
+      input.write(answer);
+      assert.equal(await result, accepted);
+      if (!accepted) log.stageResult('Áudio virtual dispensado');
+    } finally { log.success('Aplicativo instalado'); }
+    assert.match(text.split('\x1b[?1049l').at(-1), accepted ? /✓ Áudio virtual preparado/ : /✓ Áudio virtual dispensado/);
+  }
+});

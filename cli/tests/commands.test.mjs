@@ -75,7 +75,7 @@ test('install offers optional audio after the application succeeds', async t => 
       return 'app installed';
     }`);
   await writeFile(path.join(root, 'install/audio.mjs'), `
-    export function setupAudio() { return 'audio installed'; }`);
+    export function setupAudio() { if (process.env.AUDIO_FAIL) throw Error('driver unavailable'); return 'audio installed'; }`);
   await writeFile(path.join(root, 'test.mjs'), `
     import {run} from './commands/install.mjs';
     process.stdin.isTTY = process.env.INPUT_TTY === '1';
@@ -91,13 +91,16 @@ test('install offers optional audio after the application succeeds', async t => 
     {env: {OUTPUT_TTY: '0'}, input: 's\n'},
     {env: {CI: '1', INPUT_TTY: '0'}, flags: ['--audio'], audio: true},
     {env: {BUILD_FAIL: '1'}, status: 1},
+    {env: {AUDIO_FAIL: '1'}, flags: ['--audio'], status: 1},
   ];
   for (const scenario of scenarios) {
     const {status, stderr} = spawnSync(process.execPath, ['test.mjs', ...(scenario.flags || [])], {
-      cwd: root, env: {...process.env, TERM: 'dumb', BUILD_FAIL: '', CI: '', INPUT_TTY: '1', OUTPUT_TTY: '1', ...scenario.env},
+      cwd: root, env: {...process.env, TERM: 'dumb', BUILD_FAIL: '', AUDIO_FAIL: '', CI: '', INPUT_TTY: '1', OUTPUT_TTY: '1', ...scenario.env},
       input: scenario.input || '', encoding: 'utf8', timeout: 5000
     });
     assert.equal(status, scenario.status || 0, stderr);
+    assert.equal(stderr.includes('Instalação concluída'), status === 0, stderr);
+    if (scenario.env?.AUDIO_FAIL) assert.match(stderr, /Aplicativo instalado. Setup de áudio pendente. driver unavailable/);
     assert.equal(stderr.includes('[s/N]'), Boolean(scenario.ask), stderr);
     assert.equal(stderr.includes('audio installed'), Boolean(scenario.audio), stderr);
     assert.equal(stderr.includes('Responda sim ou não'), Boolean(scenario.retry), stderr);

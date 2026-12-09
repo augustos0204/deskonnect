@@ -12,9 +12,13 @@ const duration = ms => ms < 1000 ? '<1 s' : Math.floor(ms / 1000) + ' s';
 
 export function setupLogger(stream = process.stderr, env = process.env, task = {},
                             {input = process.stdin, now = performance.now.bind(performance)} = {}) {
-  const {stages = task.service ? [...installStages, 'Registrando o serviço do Windows'] : installStages,
-    done = task.service ? [...installDone, 'Serviço em execução'] : installDone, heading = 'Instalação local',
+  const {stages = task.service ? [...installStages, 'Registrando o serviço do Windows'] : [...installStages],
+    done = task.service ? [...installDone, 'Serviço em execução'] : [...installDone], heading = 'Instalação local',
     successTitle = 'Instalação concluída', errorTitle = 'Erro de instalação'} = task;
+  if (task.audio) {
+    stages.push('Preparando áudio virtual');
+    done.push('Áudio virtual preparado');
+  }
   const platform = {darwin: 'macOS', win32: 'Windows', linux: 'Linux'}[process.platform] || process.platform;
   const host = platform + ' · ' + process.arch;
   const interactive = Boolean(input.isTTY && stream.isTTY && env.TERM !== 'dumb' && !env.CI &&
@@ -22,6 +26,7 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
   const tint = (code, text) => 'NO_COLOR' in env ? text : '\x1b[' + code + 'm' + text + '\x1b[0m';
   const print = text => stream.write(text + '\n');
   let term, timer, started, stage = -1, selected = null, logsOpen = false, offset = 0, lastFrame;
+  let confirmAudio;
   const times = [];
   const logs = stages.map(() => []);
   const transfers = new Map();
@@ -72,6 +77,12 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
     targets.push({y: lines.length + 1, x: 1, end: button.length});
     lines.push(tint('38;5;147', button), '─'.repeat(width),
       clip('Tab / ↑↓ Navegar   Enter Selecionar   Ctrl+C Cancelar', width));
+    if (confirmAudio) {
+      lines.length = Math.min(lines.length - 3, stream.rows - 4);
+      const y = lines.length + 3;
+      lines.push('Preparar microfone e alto-falante', 'virtuais? [s/N]', '[S] Sim     [N] Pular');
+      targets = [{x: 1, end: 7, y, choice: 's'}, {x: 13, end: 21, y, choice: 'n'}];
+    }
     return lines.slice(0, Math.max(1, stream.rows)).join('\n');
   }
 
@@ -83,6 +94,14 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
   }
   function key(name) {
     if (name === 'CTRL_C') return interrupt();
+    if (confirmAudio) {
+      if (!['s','S','n','N','ENTER','ESCAPE'].includes(name)) return;
+      const resolve = confirmAudio;
+      confirmAudio = undefined;
+      resolve(name.toLowerCase() === 's');
+      render();
+      return;
+    }
     if (name === 'ESCAPE') { logsOpen = false; selected = null; offset = 0; }
     else if (name === 'l' || name === 'L' || name === 'ENTER') { logsOpen = !logsOpen; offset = 0; }
     else if (logsOpen && (name === 'UP' || name === 'DOWN')) offset = Math.max(0, offset + (name === 'UP' ? 1 : -1));
@@ -93,6 +112,11 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
     render();
   }
   function mouse(name, {x, y}) {
+    if (confirmAudio) {
+      const hit = targets.find(t => t.y === y && x >= t.x && x <= t.end);
+      if (hit && name === 'MOUSE_LEFT_BUTTON_PRESSED') key(hit.choice);
+      return;
+    }
     if (name.startsWith('MOUSE_WHEEL_')) {
       logsOpen = true;
       key(name === 'MOUSE_WHEEL_UP' ? 'UP' : 'DOWN');
@@ -153,6 +177,24 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
       timer = setInterval(render, 150);
       timer.unref();
       render();
+    },
+    askAudio() {
+      selected = null;
+      logsOpen = false;
+      return new Promise(resolve => { confirmAudio = resolve; render(); });
+    },
+    stageResult(label) { done[stage] = label; },
+    withNativeTerminal(action) {
+      if (!interactive) return action();
+      term.grabInput(false);
+      stream.write('\x1b[?25h');
+      try { return action(); }
+      finally {
+        stream.write('\x1b[2J\x1b[?25l');
+        term.grabInput({mouse: 'button'});
+        lastFrame = undefined;
+        render();
+      }
     },
     next() {
       times[++stage] = now();
