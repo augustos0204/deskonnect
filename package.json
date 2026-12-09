@@ -6,6 +6,8 @@
     "configure": "cmake --preset desktop",
     "build": "npm run configure && cmake --build build/desktop --config Release --parallel 8 && node scripts/desktop.mjs install",
     "package": "cmake --preset distribution && cmake --build build/distribution --config Release --target package --parallel 8",
+    "hal:install": "node scripts/hal.mjs install",
+    "hal:uninstall": "node scripts/hal.mjs uninstall",
     "start": "node scripts/desktop.mjs start"
   },
   "dependencies": {

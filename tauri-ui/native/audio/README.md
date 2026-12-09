@@ -12,6 +12,10 @@ Na etapa de áudio do painel de instalação, `npx deskonnect install` pergunta 
 - **macOS** inclui o instalador opcional `DeskonnectAudio.pkg` em `Deskonnect.app/Contents/Resources/Audio/`. Instale esse componente para receber dispositivos virtuais. A oferta de dispositivos físicos usa Core Audio. O macOS pode pedir acesso ao microfone na primeira captura. Após a instalação, reinicie a sessão de áudio ou o Mac caso o componente ainda não apareça como disponível no Deskonnect.
 - **Windows** usa WASAPI para os dispositivos físicos. Para habilitar os dispositivos virtuais, o pacote Windows precisa incluir o adaptador WaveRT assinado para a arquitetura instalada. Em um terminal elevado, execute `deskonnect-audio-endpoint.exe install-driver` junto aos arquivos instalados. `remove-driver` remove a instância do adaptador. O Windows gerencia o pacote no Driver Store.
 
+## HAL da build local
+
+Na raiz do repositório, use `npm run hal:install` para instalar apenas o HAL da build desktop e `npm run hal:uninstall` para remover o plug-in e seu recibo. O macOS solicita autorização administrativa para as alterações. Se o pacote ainda precisar ser gerado, execute `npm run configure` e `cmake --build build/desktop --config Release --target deskonnect-audio-package`. No Windows e no Linux, ambos os scripts informam que o HAL é exclusivo do macOS e encerram com sucesso.
+
 ## Gerar os componentes
 
 O build desktop do macOS gera o plug-in HAL e o pacote opcional. `DESKONNECT_INSTALLER_IDENTITY` seleciona a identidade Developer ID Installer. `APPLE_CODESIGN_DEV` seleciona a identidade do binário. Builds locais usam assinatura ad hoc no plug-in.
