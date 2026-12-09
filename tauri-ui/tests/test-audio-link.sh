@@ -14,7 +14,7 @@ for kind in microphone speaker; do
     "$temp/test" "$temp/pem" "$here/audio_endpoint_fixture.py" "$kind" "$scenario"
   done
 done
-if [ "$(uname -s)" = Linux ]; then
+if [ "$(uname -s)" = Linux ] || [ "$(uname -s)" = Darwin ]; then
   cp "$here/audio_endpoint_fixture.py" "$temp/deskonnect-audio-endpoint"
   mkdir "$temp/bin"
   cat > "$temp/bin/pw-dump" <<'MOCK'

@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["ja"] = {
+  "Falha no canal de áudio.": "オーディオチャンネルでエラーが発生しました。",
+  "O servidor recusou a conexão de áudio.": "サーバーがオーディオ接続を拒否しました。",
+  "Canal de áudio encerrado.": "オーディオチャンネルが閉じられました。",
+  "Tempo de conexão do áudio esgotado.": "オーディオ接続がタイムアウトしました。",
+  "O dispositivo de áudio foi desconectado.": "オーディオデバイスが切断されました。",
+  "Certificado do canal de áudio divergente.": "オーディオチャンネルの証明書が一致しません。",
+  "O canal de áudio está congestionado.": "オーディオチャンネルが混雑しています。",
+  "Resposta de áudio inválida.": "オーディオ応答が無効です。",
+  "Autorização de áudio inválida.": "オーディオの認証が無効です。",
+  "O dispositivo de áudio deixou de consumir amostras.": "オーディオデバイスがサンプルを受け取れなくなりました。",
+  "Não foi possível iniciar o canal TLS de áudio.": "TLS オーディオチャンネルを開始できませんでした。",
   "Microfone": "マイク",
   "Alto-falante": "スピーカー",
   "Dispositivo": "デバイス",

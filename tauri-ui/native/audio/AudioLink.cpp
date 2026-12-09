@@ -124,7 +124,11 @@ void AudioLink::attach(QSslSocket *socket)
   m_socket = socket;
   socket->setReadBufferSize(maxQueue);
   connect(socket, &QSslSocket::disconnected, this, [this] { stop(tr("Canal de áudio encerrado.")); });
-  connect(socket, &QSslSocket::errorOccurred, this, [this] { stop(tr("Falha no canal de áudio.")); });
+  connect(socket, &QSslSocket::errorOccurred, this, [this](QAbstractSocket::SocketError code) {
+    if (code == QAbstractSocket::RemoteHostClosedError) stop(tr("Canal de áudio encerrado."));
+    else if (code == QAbstractSocket::ConnectionRefusedError) stop(tr("O servidor recusou a conexão de áudio."));
+    else stop(tr("Falha no canal de áudio."));
+  });
   connect(socket, &QSslSocket::readyRead, this, [this] { receive(); });
 }
 void AudioLink::startEndpoint()

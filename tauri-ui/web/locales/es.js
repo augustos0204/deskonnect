@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["es"] = {
+  "Falha no canal de áudio.": "Falló el canal de audio.",
+  "O servidor recusou a conexão de áudio.": "El servidor rechazó la conexión de audio.",
+  "Canal de áudio encerrado.": "Se cerró el canal de audio.",
+  "Tempo de conexão do áudio esgotado.": "Se agotó el tiempo de espera de la conexión de audio.",
+  "O dispositivo de áudio foi desconectado.": "Se desconectó el dispositivo de audio.",
+  "Certificado do canal de áudio divergente.": "El certificado del canal de audio no coincide.",
+  "O canal de áudio está congestionado.": "El canal de audio está congestionado.",
+  "Resposta de áudio inválida.": "Respuesta de audio no válida.",
+  "Autorização de áudio inválida.": "Autorización de audio no válida.",
+  "O dispositivo de áudio deixou de consumir amostras.": "El dispositivo de audio dejó de aceptar muestras.",
+  "Não foi possível iniciar o canal TLS de áudio.": "No se pudo iniciar el canal TLS de audio.",
   "Microfone": "Micrófono",
   "Alto-falante": "Altavoz",
   "Dispositivo": "Dispositivo",

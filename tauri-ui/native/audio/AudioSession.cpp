@@ -122,7 +122,7 @@ void AudioSession::close(const QString &key)
 void AudioSession::reset()
 {
   for (const auto &key : m_links.keys()) close(key);
-  m_selected = {}; m_requests = {}; m_peers = {}; m_tickets = {};
+  m_consumedTokens = {}; m_selected = {}; m_requests = {}; m_peers = {}; m_tickets = {};
 }
 void AudioSession::leave(const QString &session)
 {
@@ -171,12 +171,13 @@ AudioLink *AudioSession::create(const QString &key, const QString &kind, const Q
   auto *link = new AudioLink(kind, device, m_program, this);
   m_links.insert(key, link);
   m_sessions.insert(key, session);
-  link->active = [this, key] { m_active.insert(key, true); if (changed) changed(); };
+  link->active = [this, key] { m_active.insert(key, true); if (activated) activated(key); if (changed) changed(); };
   link->failed = [this, key, link](const QString &message) {
     QTimer::singleShot(0, this, [this, key, guard = QPointer<AudioLink>(link), message] {
       if (!guard || m_links.value(key) != guard) return;
+      if (validKind(key) && guard->authenticated()) m_consumedTokens.insert(key, m_sessions.value(key));
       close(key);
-      if (error) error(message);
+      if (error) error(key, message);
       if (changed) changed();
     });
   };
@@ -210,7 +211,7 @@ void AudioSession::approve(const QString &session, const QString &kind, const QS
     for (auto *link : {consumerLink, providerLink}) {
       const bool consumer = link == consumerLink;
       auto ticket = link->listen(pem);
-      if (ticket.isEmpty()) { close(key); if (error) error(tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
+      if (ticket.isEmpty()) { close(key); if (error) error(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
       ticket.insert("id", consumer ? id : sourceId);
       const auto member = consumer ? session : provider;
       auto grants = m_tickets.value(member).toObject();
@@ -221,7 +222,7 @@ void AudioSession::approve(const QString &session, const QString &kind, const QS
   }
   if ((peerOffers && !m_virtual) || (!peerOffers && physical.isEmpty())) return;
   auto ticket = create(key, kind, physical, session)->listen(pem);
-  if (ticket.isEmpty()) { close(key); if (error) error(tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
+  if (ticket.isEmpty()) { close(key); if (error) error(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
   ticket.insert("id", id);
   auto grants = m_tickets.value(session).toObject();
   grants.insert(kind, ticket);
@@ -232,9 +233,9 @@ void AudioSession::reconcile(const QString &host, const QJsonObject &tickets)
   for (const auto &kind : {QString("speaker"), QString("microphone")}) {
     const auto ticket = tickets.value(kind).toObject();
     const auto request = m_requests.value(kind).toObject();
-    if (request.isEmpty() || ticket.isEmpty() || request.value("id") != ticket.value("id") || host.isEmpty()) { close(kind); continue; }
+    if (request.isEmpty() || ticket.isEmpty() || request.value("id") != ticket.value("id") || host.isEmpty()) { close(kind); m_consumedTokens.remove(kind); continue; }
     const auto token = ticket.value("token").toString();
-    if (m_sessions.value(kind) == token) continue;
+    if (m_sessions.value(kind) == token || m_consumedTokens.value(kind) == token) continue;
     close(kind);
     const auto device = request.value("offer").toBool() ? m_selected.value(kind).toString() : QString();
     if (!create(kind, kind, device, token)->dial(host, ticket)) close(kind);

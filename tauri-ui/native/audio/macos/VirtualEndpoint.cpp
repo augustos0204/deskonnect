@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 #include "Properties.h"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -57,7 +58,8 @@ int virtualMacEndpoint(const std::string &mode)
       CFRelease(chunk);
       if (!ok) break;
     }
-    next += std::chrono::milliseconds(10);
+    // Missed deadlines are elapsed audio time. Bursting old blocks can congest the TLS route.
+    next = std::max(next + std::chrono::milliseconds(10), std::chrono::steady_clock::now());
     std::this_thread::sleep_until(next);
   }
   AudioObjectSetPropertyData(id, &lease, 0, nullptr, sizeof(off), &off);

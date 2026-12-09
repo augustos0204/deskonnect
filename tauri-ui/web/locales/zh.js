@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["zh"] = {
+  "Falha no canal de áudio.": "音频通道故障。",
+  "O servidor recusou a conexão de áudio.": "服务器拒绝了音频连接。",
+  "Canal de áudio encerrado.": "音频通道已关闭。",
+  "Tempo de conexão do áudio esgotado.": "音频连接超时。",
+  "O dispositivo de áudio foi desconectado.": "音频设备已断开。",
+  "Certificado do canal de áudio divergente.": "音频通道证书不匹配。",
+  "O canal de áudio está congestionado.": "音频通道拥塞。",
+  "Resposta de áudio inválida.": "音频响应无效。",
+  "Autorização de áudio inválida.": "音频授权无效。",
+  "O dispositivo de áudio deixou de consumir amostras.": "音频设备已停止接收采样数据。",
+  "Não foi possível iniciar o canal TLS de áudio.": "无法启动 TLS 音频通道。",
   "Microfone": "麦克风",
   "Alto-falante": "扬声器",
   "Dispositivo": "设备",

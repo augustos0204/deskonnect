@@ -23,7 +23,8 @@ public:
   QJsonObject offers() const;
   QJsonObject peerSources() const;
   std::function<void()> changed;
-  std::function<void(QString)> error;
+  std::function<void(QString, QString)> error;
+  std::function<void(QString)> activated;
 private:
   QString routeFor(const QString &session, const QString &kind) const;
   void close(const QString &key);
@@ -37,6 +38,6 @@ private:
 #endif
   QJsonObject m_selected, m_requests, m_peers, m_tickets, m_sessions, m_active;
   QMap<QString, AudioLink *> m_links, m_relays;
-  QJsonObject m_sources;
+  QJsonObject m_sources, m_consumedTokens;
   QProcess m_discovery;
 };

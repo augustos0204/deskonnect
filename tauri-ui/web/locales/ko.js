@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["ko"] = {
+  "Falha no canal de áudio.": "오디오 채널 오류가 발생했습니다.",
+  "O servidor recusou a conexão de áudio.": "서버가 오디오 연결을 거부했습니다.",
+  "Canal de áudio encerrado.": "오디오 채널이 종료되었습니다.",
+  "Tempo de conexão do áudio esgotado.": "오디오 연결 시간이 초과되었습니다.",
+  "O dispositivo de áudio foi desconectado.": "오디오 장치의 연결이 끊겼습니다.",
+  "Certificado do canal de áudio divergente.": "오디오 채널 인증서가 일치하지 않습니다.",
+  "O canal de áudio está congestionado.": "오디오 채널이 혼잡합니다.",
+  "Resposta de áudio inválida.": "오디오 응답이 유효하지 않습니다.",
+  "Autorização de áudio inválida.": "오디오 인증이 유효하지 않습니다.",
+  "O dispositivo de áudio deixou de consumir amostras.": "오디오 장치가 샘플 수신을 중단했습니다.",
+  "Não foi possível iniciar o canal TLS de áudio.": "TLS 오디오 채널을 시작할 수 없습니다.",
   "Microfone": "마이크",
   "Alto-falante": "스피커",
   "Dispositivo": "장치",

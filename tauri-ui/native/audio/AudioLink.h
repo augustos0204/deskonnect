@@ -16,6 +16,7 @@ public:
   AudioLink(QString kind, QString device, QString program, QObject *parent);
   ~AudioLink() override;
   QJsonObject listen(const QString &pem);
+  bool authenticated() const { return m_authenticated; }
   bool usesLocalDevice() const { return !m_device.isEmpty(); }
   void relayTo(AudioLink *other, bool receivePcm);
   bool dial(const QString &host, const QJsonObject &ticket);

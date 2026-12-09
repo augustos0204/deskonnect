@@ -671,3 +671,20 @@ test("áudio exige escolha local e aprovação da solicitação específica no s
   approve.click();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"audioApprove",kind:"microphone",session:"abc",id:"request",enabled:true});
 });
+
+test("audio errors follow the UI language and expire when the same route recovers", async t => {
+  const {page, doc, callbacks} = await desktop(() => ({}));
+  t.after(() => page.window.close());
+  page.window.deskI18n.setLanguage("en");
+  const emit = (type, value) => callbacks["desktop-update"]({payload:{type, value}});
+  const banner = doc.querySelector("#error");
+  emit("audioError", {route:"speaker", message:"Falha no canal de áudio."});
+  assert.equal(banner.textContent, "Audio channel failed.");
+  emit("audioActive", "microphone");
+  assert.equal(banner.hidden, false);
+  emit("audioActive", "speaker");
+  assert.equal(banner.hidden, true);
+  emit("error", "Another error");
+  emit("audioActive", "speaker");
+  assert.equal(banner.textContent, "Another error");
+});

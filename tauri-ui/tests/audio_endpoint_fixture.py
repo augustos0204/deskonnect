@@ -5,6 +5,10 @@ from pathlib import Path
 import sys
 import time
 
+if sys.argv[1] == "list":
+    print('{"virtual":true,"devices":[{"id":"31","kind":"microphone","name":"USB"}]}')
+    sys.exit(0)
+
 root = Path(os.environ["DK_AUDIO_TEST_DIR"])
 (root / "started").touch()
 print("DESKONNECT_READY", file=sys.stderr, flush=True)

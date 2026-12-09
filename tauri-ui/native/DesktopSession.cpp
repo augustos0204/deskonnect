@@ -336,7 +336,10 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
   };
   audio.changed = publish;
   audio.discover();
-  audio.error = [&](const QString &reason) { sendEvent("error", reason); };
+  audio.error = [](const QString &route, const QString &reason) {
+    sendEvent("audioError", QJsonObject{{"route", route}, {"message", reason}});
+  };
+  audio.activated = [](const QString &route) { sendEvent("audioActive", route); };
   QObject::connect(&core, &CoreProcess::daemonIpcClientConnectionFailed, &app, [&] {
     daemonOffline = true;
     publish();

@@ -25,6 +25,8 @@ int main(int argc, char **argv)
   QTemporaryDir dir;
   qputenv("DK_AUDIO_TEST_DIR", dir.path().toUtf8());
   AudioSession server(&app), provider(&app), receiver(&app);
+  receiver.discover();
+  until([&] { return receiver.state().value("virtual").toBool(); });
   provider.discover();
   until([&] { return !provider.state().value("devices").toArray().isEmpty(); });
   provider.select("microphone", "31", false);
@@ -48,6 +50,17 @@ int main(int argc, char **argv)
   until([&] { return receiver.state().value("active").toObject().isEmpty(); });
   server.approve("b", "microphone", request, true, argv[1]);
   assert(server.tickets().isEmpty());
+  int extraErrors = 0;
+  receiver.error = [&](QString, QString) { ++extraErrors; };
+  receiver.reconcile("127.0.0.1", tickets.value("b").toObject());
+  server.identify("a", "Sender", provider.identity());
+  server.approve("b", "microphone", request, true, argv[1]);
+  const auto fresh = server.tickets();
+  assert(fresh.size() == 2 && fresh != tickets);
+  provider.reconcile("127.0.0.1", fresh.value("a").toObject());
+  receiver.reconcile("127.0.0.1", fresh.value("b").toObject());
+  until([&] { return receiver.state().value("active").toObject().value("microphone").toBool(); });
+  assert(extraErrors == 0);
   receiver.reset();
   assert(receiver.identity().isEmpty());
 }

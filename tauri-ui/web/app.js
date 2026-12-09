@@ -12,7 +12,9 @@ let lastProfile;
 let manual = false;
 let selectedName = "";
 let discoveryGeneration = 0;
+let audioErrorRoute = "";
 const errors = message => {
+  audioErrorRoute = "";
   $("error").textContent = t(String(message ?? ""));
   $("error").hidden = !message;
   $("connectError").textContent = t(String(message ?? ""));
@@ -970,6 +972,12 @@ async function initialize() {
       if (payload.type === "state") applyState(payload.value);
       if (payload.type === "log") appendLog(payload.value);
       if (payload.type === "moveResult") finishMove(payload.value);
+      if (payload.type === "audioError") {
+        errors(payload.value.message);
+        audioErrorRoute = payload.value.route;
+        appendLog(t(payload.value.message));
+      }
+      if (payload.type === "audioActive" && audioErrorRoute === payload.value) errors("");
       if (payload.type === "error") {
         if (waitingId) finishMove("");
         errors(payload.value);
