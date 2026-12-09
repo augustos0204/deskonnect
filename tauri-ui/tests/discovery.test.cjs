@@ -679,6 +679,13 @@ test("áudio exige escolha local e aprovação da solicitação específica no s
   assert.ok(approve);
   approve.click();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"audioApprove",kind:"microphone",session:"abc",id:"request",enabled:true});
+  draw({name:"Host",mode:"server",screens,clients:["Studio"],audio:{...audio,
+    peers:{abc:{peer:"Studio",requests:{microphone:{id:"request",offer:true}}}},
+    routes:[{kind:"microphone",session:"abc",active:false,reconnecting:true}]}});
+  const retrying = [...doc.querySelectorAll('[data-input="microphone"]')].find(el => el.getAttribute("aria-pressed") === "true");
+  assert.ok(retrying.title.includes(page.window.deskI18n.translate("Aguardando nova tentativa")));
+  retrying.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).args.request)), {action:"audioApprove",kind:"microphone",session:"abc",id:"request",enabled:false});
 });
 
 test("audio errors follow the UI language and expire when the same route recovers", async t => {

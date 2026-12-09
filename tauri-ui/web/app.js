@@ -501,7 +501,8 @@ function drawInputButtons(screen, piece, s, server, remote) {
       const allowed = granted || (req.offer ? audio.virtual && !routes.some(r => r.usesLocalVirtual) : req.source || kind === "speaker" || audio.selected?.[kind]);
       const source = req.source && Object.values(audio.peers).find(p => p.requests?.[kind]?.id === req.source);
       const label = source ? t("De {source} para {target}", {source:source.peer, target:piece.name}) : req.offer ? t("Receber de {name}", {name:piece.name}) : t("Compartilhar com {name}", {name:piece.name});
-      button(kind, [name, label, t(granted ? "Revogar" : "Permitir")].join(" · "), granted,
+      button(kind, [name, label, route?.reconnecting && t("Aguardando nova tentativa"),
+        t(granted ? "Revogar" : "Permitir")].filter(Boolean).join(" · "), granted,
         route?.active ? "active" : "pending",
         allowed ? {action:"audioApprove", kind, session, id:req.id, enabled:!granted} : null);
     }

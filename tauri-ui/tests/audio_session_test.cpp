@@ -45,6 +45,16 @@ int main(int argc, char **argv)
   receiver.reconcile("127.0.0.1", tickets.value("b").toObject());
   until([&] { return QFileInfo(dir.filePath("pcm")).size() >= 4096; });
   assert(server.state().value("routes").toArray().at(0).toObject().value("active").toBool());
+  // Lose only the media connection; the authenticated control sessions stay up.
+  receiver.reconcile("127.0.0.1", {});
+  until([&] { return server.tickets().isEmpty(); });
+  assert(server.state().value("routes").toArray().first().toObject().value("reconnecting").toBool());
+  until([&] { return server.tickets().size() == 2; });
+  const auto renewed = server.tickets();
+  assert(renewed != tickets);
+  provider.reconcile("127.0.0.1", renewed.value("a").toObject());
+  receiver.reconcile("127.0.0.1", renewed.value("b").toObject());
+  until([&] { return server.state().value("routes").toArray().first().toObject().value("active").toBool(); });
   server.identify("a", "Sender", {});
   assert(server.tickets().isEmpty() && server.state().value("routes").toArray().isEmpty());
   until([&] { return receiver.state().value("active").toObject().isEmpty(); });
@@ -52,7 +62,7 @@ int main(int argc, char **argv)
   assert(server.tickets().isEmpty());
   int extraErrors = 0;
   receiver.error = [&](QString, QString) { ++extraErrors; };
-  receiver.reconcile("127.0.0.1", tickets.value("b").toObject());
+  receiver.reconcile("127.0.0.1", renewed.value("b").toObject());
   server.identify("a", "Sender", provider.identity());
   server.approve("b", "microphone", request, true, argv[1]);
   const auto fresh = server.tickets();
@@ -71,6 +81,34 @@ int main(int argc, char **argv)
   server.approve("b", "speaker", speaker, true, argv[1]);
   assert(server.state().value("selected").toObject().value("speaker") == "default");
   assert(server.tickets().value("b").toObject().contains("speaker"));
+  receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
+  until([&] { return receiver.state().value("active").toObject().value("speaker").toBool(); });
+  receiver.reconcile("127.0.0.1", {});
+  until([&] { return !server.tickets().value("b").toObject().contains("speaker"); });
+  until([&] { return server.tickets().value("b").toObject().contains("speaker"); });
+  receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
+  until([&] { return receiver.state().value("active").toObject().value("speaker").toBool(); });
+  receiver.reconcile("127.0.0.1", {});
+  until([&] { return !server.tickets().value("b").toObject().contains("speaker"); });
+  server.approve("b", "speaker", speaker, false, argv[1]);
+  for (const auto &route : server.state().value("routes").toArray())
+    assert(route.toObject().value("kind") != "speaker");
+  QElapsedTimer wait;
+  wait.start();
+  until([&] { return wait.elapsed() > 700; });
+  assert(!server.tickets().value("b").toObject().contains("speaker"));
+  // Leaving the control session during recovery invalidates the grant even if
+  // the same name and request reappear under a new connection.
+  server.approve("b", "speaker", speaker, true, argv[1]);
+  receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
+  until([&] { return receiver.state().value("active").toObject().value("speaker").toBool(); });
+  receiver.reconcile("127.0.0.1", {});
+  until([&] { return !server.tickets().value("b").toObject().contains("speaker"); });
+  server.leave("b");
+  server.identify("c", "Receiver", receiver.identity());
+  wait.restart();
+  until([&] { return wait.elapsed() > 700; });
+  assert(server.tickets().isEmpty() && server.state().value("routes").toArray().isEmpty());
   server.select("speaker", "", true);
   assert(!server.tickets().value("b").toObject().contains("speaker"));
   receiver.reset();

@@ -90,12 +90,13 @@ QJsonObject AudioSession::state() const
 {
   QJsonArray routes;
   QJsonObject localActive;
-  for (const auto &key : m_links.keys()) {
+  for (const auto &key : m_sessions.keys()) {
     const auto kind = key.section('/', 0, 0);
     const bool active = m_active.value(key).toBool();
     if (active && (key == kind || m_links.value(key)->usesLocalDevice())) localActive.insert(kind, true);
     if (key != kind) routes.append(QJsonObject{{"kind", kind}, {"session", m_sessions.value(key)}, {"source", m_sources.value(key)},
-                                             {"usesLocalVirtual", key == kind + "/local"}, {"active", active}});
+                                             {"usesLocalVirtual", key == kind + "/local"}, {"active", active},
+                                             {"reconnecting", !active && m_approvals.value(key).retry != nullptr}});
   }
 #ifdef Q_OS_MACOS
   const bool macSetup = QFileInfo::exists(QCoreApplication::applicationDirPath() + "/../Resources/Audio/DeskonnectAudio.pkg");
@@ -107,15 +108,22 @@ QJsonObject AudioSession::state() const
 }
 QString AudioSession::routeFor(const QString &session, const QString &kind) const
 {
-  for (const auto &key : m_links.keys())
+  for (const auto &key : m_sessions.keys())
     if (key.section('/', 0, 0) == kind && (m_sessions.value(key) == session || m_sources.value(key) == session)) return key;
   return {};
 }
 void AudioSession::close(const QString &key)
 {
+  closeTransport(key);
+  m_sessions.remove(key);
+  m_sources.remove(key);
+  delete m_approvals.take(key).retry;
+}
+void AudioSession::closeTransport(const QString &key)
+{
   const auto kind = key.section('/', 0, 0);
-  const auto session = m_sessions.take(key).toString();
-  const auto source = m_sources.take(key).toString();
+  const auto session = m_sessions.value(key).toString();
+  const auto source = m_sources.value(key).toString();
   for (const auto &member : {session, source}) {
     auto grants = m_tickets.value(member).toObject();
     grants.remove(kind);
@@ -127,7 +135,7 @@ void AudioSession::close(const QString &key)
 }
 void AudioSession::reset()
 {
-  for (const auto &key : m_links.keys()) close(key);
+  for (const auto &key : m_sessions.keys()) close(key);
   m_consumedTokens = {}; m_selected = {}; m_requests = {}; m_peers = {}; m_tickets = {};
 }
 void AudioSession::leave(const QString &session)
@@ -163,8 +171,8 @@ void AudioSession::select(const QString &kind, const QString &device, bool serve
   }
   if (!valid) return;
   if (!server) close(kind);
-  else for (const auto &key : m_links.keys())
-    if (key.section('/', 0, 0) == kind && m_links.value(key)->usesLocalDevice()) close(key);
+  else for (const auto &key : m_approvals.keys())
+    if (key.section('/', 0, 0) == kind && !m_approvals.value(key).device.isEmpty()) close(key);
   m_selected.remove(kind);
   m_requests.remove(kind);
   if (!device.isEmpty()) {
@@ -177,10 +185,16 @@ AudioLink *AudioSession::create(const QString &key, const QString &kind, const Q
   auto *link = new AudioLink(kind, device, m_program, this);
   m_links.insert(key, link);
   m_sessions.insert(key, session);
-  link->active = [this, key] { m_active.insert(key, true); if (activated) activated(key); if (changed) changed(); };
+  link->active = [this, key] {
+    m_active.insert(key, true);
+    if (m_approvals.contains(key)) m_approvals[key].delayMs = 500;
+    if (activated) activated(key);
+    if (changed) changed();
+  };
   link->failed = [this, key, link](const QString &message) {
     QTimer::singleShot(0, this, [this, key, guard = QPointer<AudioLink>(link), message] {
       if (!guard || m_links.value(key) != guard) return;
+      if (m_approvals.contains(key)) { retryApproved(key, message); return; }
       if (validKind(key) && guard->authenticated()) m_consumedTokens.insert(key, m_sessions.value(key));
       close(key);
       if (error) error(key, message);
@@ -198,27 +212,60 @@ void AudioSession::approve(const QString &session, const QString &kind, const QS
   if (!current.isEmpty()) return;
   const bool peerOffers = request.value("offer").toBool();
   const auto key = kind + "/" + (peerOffers ? QString("local") : session);
-  if (m_links.contains(key)) return;
+  if (m_sessions.contains(key)) return;
   const auto physical = peerOffers ? QString() : m_selected.value(kind).toString(kind == "speaker" ? "default" : "");
   const auto sourceId = request.value("source").toString();
+  QString provider;
   if (!peerOffers && !sourceId.isEmpty()) {
-    QString provider;
     const auto sources = peerSources();
     for (const auto &key : sources.keys())
       if (key != session && sources.value(key).toObject().value("offers").toObject().value(kind) == sourceId) provider = key;
     if (provider.isEmpty() || !routeFor(provider, kind).isEmpty()) return;
-    auto *consumerLink = create(key, kind, {}, session);
+  } else if ((peerOffers && !m_virtual) || (!peerOffers && physical.isEmpty())) return;
+  m_sessions.insert(key, session);
+  if (!provider.isEmpty()) m_sources.insert(key, provider);
+  const auto device = provider.isEmpty() ? physical : QString();
+  m_approvals.insert(key, {id, sourceId, device, pem});
+  if (!device.isEmpty() && kind == "speaker") m_selected.insert(kind, device);
+  startApproved(key);
+}
+
+void AudioSession::retryApproved(const QString &key, const QString &reason)
+{
+  closeTransport(key);
+  auto &approval = m_approvals[key];
+  if (!approval.retry) {
+    approval.retry = new QTimer(this);
+    approval.retry->setSingleShot(true);
+    connect(approval.retry, &QTimer::timeout, this, [this, key] {
+      startApproved(key);
+      if (changed) changed();
+    });
+  }
+  approval.retry->start(approval.delayMs);
+  approval.delayMs = qMin(8000, approval.delayMs * 2);
+  if (error) error(key, reason);
+  if (changed) changed();
+}
+
+void AudioSession::startApproved(const QString &key)
+{
+  const auto approval = m_approvals.value(key);
+  const auto kind = key.section('/', 0, 0);
+  const auto session = m_sessions.value(key).toString();
+  const auto provider = m_sources.value(key).toString();
+  auto *consumerLink = create(key, kind, approval.device, session);
+  if (!provider.isEmpty()) {
     auto *providerLink = new AudioLink(kind, {}, m_program, this);
-    m_sources.insert(key, provider);
     m_relays.insert(key, providerLink);
     providerLink->failed = consumerLink->failed;
     consumerLink->relayTo(providerLink, kind == "speaker");
     providerLink->relayTo(consumerLink, kind == "microphone");
     for (auto *link : {consumerLink, providerLink}) {
       const bool consumer = link == consumerLink;
-      auto ticket = link->listen(pem);
-      if (ticket.isEmpty()) { close(key); if (error) error(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
-      ticket.insert("id", consumer ? id : sourceId);
+      auto ticket = link->listen(approval.pem);
+      if (ticket.isEmpty()) { retryApproved(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
+      ticket.insert("id", consumer ? approval.requestId : approval.sourceId);
       const auto member = consumer ? session : provider;
       auto grants = m_tickets.value(member).toObject();
       grants.insert(kind, ticket);
@@ -226,11 +273,9 @@ void AudioSession::approve(const QString &session, const QString &kind, const QS
     }
     return;
   }
-  if ((peerOffers && !m_virtual) || (!peerOffers && physical.isEmpty())) return;
-  auto ticket = create(key, kind, physical, session)->listen(pem);
-  if (ticket.isEmpty()) { close(key); if (error) error(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
-  if (!peerOffers && kind == "speaker") m_selected.insert(kind, physical);
-  ticket.insert("id", id);
+  auto ticket = consumerLink->listen(approval.pem);
+  if (ticket.isEmpty()) { retryApproved(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
+  ticket.insert("id", approval.requestId);
   auto grants = m_tickets.value(session).toObject();
   grants.insert(kind, ticket);
   m_tickets.insert(session, grants);

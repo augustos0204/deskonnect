@@ -27,7 +27,16 @@ public:
   std::function<void(QString)> activated;
 private:
   QString routeFor(const QString &session, const QString &kind) const;
+  struct Approval {
+    QString requestId, sourceId, device, pem;
+    int delayMs = 500;
+    QTimer *retry = nullptr;
+  };
+  QMap<QString, Approval> m_approvals;
   void close(const QString &key);
+  void closeTransport(const QString &key);
+  void startApproved(const QString &key);
+  void retryApproved(const QString &key, const QString &reason);
   AudioLink *create(const QString &key, const QString &kind, const QString &device, const QString &session);
   QString m_program;
   QJsonArray m_devices;
