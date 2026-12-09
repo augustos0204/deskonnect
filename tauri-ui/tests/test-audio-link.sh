@@ -4,13 +4,21 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-c++ -std=c++20 -fPIC "$here/audio_link_test.cpp" "$here/../native/audio/AudioLink.cpp" \
+c++ -std=c++20 -fPIC -O2 "$here/audio_queue_test.cpp" $(pkg-config --cflags --libs Qt6Core) -o "$temp/queue"
+"$temp/queue"
+if pkg-config --exists libsrtp2; then
+  srtp_flags=$(pkg-config --cflags --libs libsrtp2)
+else
+  deps="${DESKONNECT_BUILD_DIR:-$here/../../build/desktop}/_deps"
+  srtp_flags="-I$deps/audio_srtp-src/include $deps/audio_srtp-build/library/libsrtp2.a"
+fi
+c++ -std=c++20 -fPIC "$here/audio_link_test.cpp" "$here/../native/audio/AudioLink.cpp" "$here/../native/audio/SrtpMedia.cpp" $srtp_flags \
   $(pkg-config --cflags --libs Qt6Network) -o "$temp/test"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -keyout "$temp/key" -out "$temp/cert" 2>/dev/null
 cat "$temp/key" "$temp/cert" > "$temp/pem"
 for kind in microphone speaker; do
-  for scenario in ok pin token relay; do
+  for scenario in ok legacy pin token relay; do
     "$temp/test" "$temp/pem" "$here/audio_endpoint_fixture.py" "$kind" "$scenario"
   done
 done
@@ -24,7 +32,7 @@ MOCK
   chmod +x "$temp/bin/pw-dump"
   ln -s "$temp/bin/pw-dump" "$temp/bin/pw-cat"
   c++ -std=c++20 -fPIC "$here/audio_session_test.cpp" "$here/../native/audio/AudioSession.cpp" \
-    "$here/../native/audio/AudioLink.cpp" $(pkg-config --cflags --libs Qt6Network) -o "$temp/session"
+    "$here/../native/audio/AudioLink.cpp" "$here/../native/audio/SrtpMedia.cpp" $srtp_flags $(pkg-config --cflags --libs Qt6Network) -o "$temp/session"
   PATH="$temp/bin:$PATH" "$temp/session" "$temp/pem"
 fi
 if [ "${1:-}" = "--pipewire" ]; then

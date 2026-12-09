@@ -47,9 +47,9 @@ int main(int argc, char **argv)
   assert(server.state().value("routes").toArray().at(0).toObject().value("active").toBool());
   // Lose only the media connection; the authenticated control sessions stay up.
   receiver.reconcile("127.0.0.1", {});
-  until([&] { return server.tickets().isEmpty(); });
+  until([&] { return server.tickets().value("a").toObject().value("microphone").toObject().value("retrying").toBool(); });
   assert(server.state().value("routes").toArray().first().toObject().value("reconnecting").toBool());
-  until([&] { return server.tickets().size() == 2; });
+  until([&] { return server.tickets().value("a").toObject().value("microphone").toObject().contains("token"); });
   const auto renewed = server.tickets();
   assert(renewed != tickets);
   provider.reconcile("127.0.0.1", renewed.value("a").toObject());
@@ -83,16 +83,43 @@ int main(int argc, char **argv)
   assert(server.tickets().value("b").toObject().contains("speaker"));
   receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
   until([&] { return receiver.state().value("active").toObject().value("speaker").toBool(); });
-  receiver.reconcile("127.0.0.1", {});
-  until([&] { return !server.tickets().value("b").toObject().contains("speaker"); });
-  until([&] { return server.tickets().value("b").toObject().contains("speaker"); });
-  receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
-  until([&] { return receiver.state().value("active").toObject().value("speaker").toBool(); });
-  receiver.reconcile("127.0.0.1", {});
-  until([&] { return !server.tickets().value("b").toObject().contains("speaker"); });
+  auto grant = [&] { return server.tickets().value("b").toObject().value("speaker").toObject(); };
+  auto speakerPid = [&] {
+    QFile pid(dir.filePath("virtual-speaker.pid"));
+    assert(pid.open(QIODevice::ReadOnly));
+    return pid.readAll();
+  };
+  const auto originalPid = speakerPid();
+  std::vector<qint64> recovery;
+  server.metrics = [&](QString key, QJsonObject stats) {
+    if (key == "speaker/b" && stats.contains("recoveryMs")) recovery.push_back(stats.value("recoveryMs").toInteger());
+  };
+  auto interruptMedia = [&] {
+    QFile fault(dir.filePath("fail-speaker"));
+    assert(fault.open(QIODevice::WriteOnly));
+    fault.close();
+    until([&] { return grant().value("retrying").toBool(); });
+    receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
+    assert(receiver.state().value("speakerRecovering").toBool());
+  };
+  for (int i = 0; i < 20; ++i) {
+    auto token = grant().value("token");
+    interruptMedia();
+    until([&] { return grant().contains("token"); });
+    assert(token != grant().value("token"));
+    receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
+    until([&] { return int(recovery.size()) == i + 1; });
+    assert(speakerPid() == originalPid);
+  }
+  std::sort(recovery.begin(), recovery.end());
+  fprintf(stderr, "20 media interruptions; renewed without approval, same speaker PID; p95=%lld ms\n",
+          static_cast<long long>(recovery[18]));
+  interruptMedia();
   server.approve("b", "speaker", speaker, false, argv[1]);
   for (const auto &route : server.state().value("routes").toArray())
     assert(route.toObject().value("kind") != "speaker");
+  receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
+  assert(!receiver.state().value("speakerRecovering").toBool());
   QElapsedTimer wait;
   wait.start();
   until([&] { return wait.elapsed() > 700; });
@@ -103,7 +130,7 @@ int main(int argc, char **argv)
   receiver.reconcile("127.0.0.1", server.tickets().value("b").toObject());
   until([&] { return receiver.state().value("active").toObject().value("speaker").toBool(); });
   receiver.reconcile("127.0.0.1", {});
-  until([&] { return !server.tickets().value("b").toObject().contains("speaker"); });
+  until([&] { return grant().value("retrying").toBool(); });
   server.leave("b");
   server.identify("c", "Receiver", receiver.identity());
   wait.restart();

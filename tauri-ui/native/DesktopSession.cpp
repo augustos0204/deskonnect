@@ -335,6 +335,10 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
     });
   };
   audio.changed = publish;
+  audio.metrics = [](const QString &route, QJsonObject stats) {
+    stats.insert("route", route);
+    sendEvent("log", "Audio · " + QString::fromUtf8(QJsonDocument(stats).toJson(QJsonDocument::Compact)));
+  };
   audio.discover();
   audio.error = [](const QString &route, const QString &reason) {
     sendEvent("audioError", QJsonObject{{"route", route}, {"message", reason}});

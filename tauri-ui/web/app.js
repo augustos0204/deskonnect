@@ -420,16 +420,16 @@ function refreshAudioDialog(s, initial = false) {
   if (!dialog.open && !initial) return;
   if (!s.audio?.supported || s.process !== "Started") { if (dialog.open) dialog.close(); return; }
   $("audioInstallHint").hidden = !!s.audio.virtual;
-  $("audioSetup").hidden = !s.audio.macSetup;
+  $("audioSetup").hidden = !!s.audio.virtual || !s.audio.macSetup;
   const kind = dialog.dataset.kind;
   const select = $("audioDevice");
   const options = [["", t("Desligado")]];
-  if (s.audio?.virtual && s.remoteMap?.audioOffers?.[kind]) options.push(["remote", t("Usar dispositivo do servidor")]);
+  if (s.audio?.virtual && s.remoteMap?.audioOffers?.[kind]) options.push(["remote", t(kind === "speaker" ? "Enviar o som para o servidor" : "Usar dispositivo do servidor")]);
   for (const source of Object.values(s.remoteMap?.audioSources || {})) {
     if (s.audio?.virtual && source.peer !== s.remoteMap.peer && source.offers?.[kind])
-      options.push(["peer:" + source.offers[kind], t("Usar de {name}", {name:source.peer})]);
+      options.push(["peer:" + source.offers[kind], t(kind === "speaker" ? "Enviar o som para {name}" : "Usar de {name}", {name:source.peer})]);
   }
-  if (kind === "speaker") options.push(["default", t("Saída padrão deste computador")]);
+  if (kind === "speaker") options.push(["default", t("Ouvir neste computador")]);
   else for (const d of s.audio?.devices || []) if (d.kind === kind) options.push([d.id, d.name]);
   const key = JSON.stringify(options);
   if (initial || key !== select.dataset.options) {
@@ -438,7 +438,17 @@ function refreshAudioDialog(s, initial = false) {
     select.value = options.some(([id]) => id === previous) ? previous : "";
     select.dataset.options = key;
   }
+  updateAudioRouteHint();
 }
+function updateAudioRouteHint() {
+  const device = $("audioDevice").value;
+  const hint = $("audioRouteHint");
+  hint.hidden = $("audioDialog").dataset.kind !== "speaker" || !device;
+  hint.textContent = hint.hidden ? "" : t(device === "default"
+    ? "O som recebido será reproduzido na saída padrão deste computador."
+    : "Após a aprovação no servidor, selecione Deskonnect Speaker como saída de som no sistema ou no aplicativo que deseja transmitir.");
+}
+$("audioDevice").addEventListener("change", updateAudioRouteHint);
 let audioProbeTimer;
 $("audioSetup").onclick = () => {
   send({action:"audioSetup"});
@@ -481,7 +491,7 @@ function drawInputButtons(screen, piece, s, server, remote) {
     if (!audioOwn && !req) { group.querySelector('[data-input="' + kind + '"]')?.remove(); continue; }
     if (audioOwn) {
       const selected = !!audio.selected?.[kind];
-      button(kind, name, selected, audio.active?.[kind] ? "active" : selected ? "pending" : "idle", () => {
+      button(kind, kind === "speaker" && audio.speakerRecovering ? [name, t("Aguardando nova tentativa")].join(" · ") : name, selected, audio.active?.[kind] ? "active" : selected ? "pending" : "idle", () => {
         $("audioDialog").dataset.kind = kind;
         $("audioTitle").textContent = name;
         refreshAudioDialog(s, true);

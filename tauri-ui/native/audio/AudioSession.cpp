@@ -11,6 +11,11 @@ bool validKind(const QString &kind) { return kind == "speaker" || kind == "micro
 }
 AudioSession::AudioSession(QObject *parent) : QObject(parent)
 {
+  m_speakerGrace.setSingleShot(true);
+  connect(&m_speakerGrace, &QTimer::timeout, this, [this] {
+    discardParkedSpeaker();
+    if (changed) changed();
+  });
   m_program = QCoreApplication::applicationDirPath() + "/deskonnect-audio-endpoint";
 #ifdef Q_OS_WIN
   m_program += ".exe";
@@ -86,6 +91,33 @@ QJsonObject AudioSession::peerSources() const
   }
   return sources;
 }
+void AudioSession::parkSpeaker()
+{
+  if (m_parkedSpeaker || m_speakerEpoch.isEmpty()) return;
+  auto *link = m_links.value("speaker");
+  if (!link || !(m_parkedSpeaker = link->takeVirtualSpeaker())) return;
+  m_parkedSpeaker->setParent(this);
+  connect(m_parkedSpeaker, &QProcess::readyReadStandardOutput, this, [this] {
+    m_parkedSpeaker->readAllStandardOutput();
+  });
+  m_speakerGrace.start(2500);
+}
+QProcess *AudioSession::releaseParkedSpeaker()
+{
+  auto *worker = m_parkedSpeaker;
+  if (worker) worker->disconnect(this);
+  m_speakerGrace.stop();
+  m_parkedSpeaker = nullptr;
+  return worker;
+}
+void AudioSession::discardParkedSpeaker()
+{
+  auto *worker = releaseParkedSpeaker();
+  if (!worker) return;
+  worker->terminate();
+  if (!worker->waitForFinished(200)) worker->kill();
+  delete worker;
+}
 QJsonObject AudioSession::state() const
 {
   QJsonArray routes;
@@ -104,7 +136,7 @@ QJsonObject AudioSession::state() const
   constexpr bool macSetup = false;
 #endif
   return {{"macSetup", macSetup}, {"supported", supported()}, {"virtual", m_virtual}, {"devices", m_devices}, {"selected", m_selected},
-          {"peers", m_peers}, {"routes", routes}, {"active", localActive}};
+          {"speakerRecovering", m_parkedSpeaker != nullptr}, {"peers", m_peers}, {"routes", routes}, {"active", localActive}};
 }
 QString AudioSession::routeFor(const QString &session, const QString &kind) const
 {
@@ -136,6 +168,7 @@ void AudioSession::closeTransport(const QString &key)
 void AudioSession::reset()
 {
   for (const auto &key : m_sessions.keys()) close(key);
+  discardParkedSpeaker(); m_speakerEpoch.clear();
   m_consumedTokens = {}; m_selected = {}; m_requests = {}; m_peers = {}; m_tickets = {};
 }
 void AudioSession::leave(const QString &session)
@@ -170,6 +203,7 @@ void AudioSession::select(const QString &kind, const QString &device, bool serve
     if (item.value("id") == device && item.value("kind") == kind) valid = true;
   }
   if (!valid) return;
+  if (!server && kind == "speaker") { discardParkedSpeaker(); m_speakerEpoch.clear(); }
   if (!server) close(kind);
   else for (const auto &key : m_approvals.keys())
     if (key.section('/', 0, 0) == kind && !m_approvals.value(key).device.isEmpty()) close(key);
@@ -180,9 +214,20 @@ void AudioSession::select(const QString &kind, const QString &device, bool serve
     if (!server) m_requests.insert(kind, QJsonObject{{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)}, {"offer", !receive}, {"source", device.startsWith("peer:") ? device.mid(5) : QString()}});
   }
 }
-AudioLink *AudioSession::create(const QString &key, const QString &kind, const QString &device, const QString &session)
+AudioLink *AudioSession::create(const QString &key, const QString &kind, const QString &device, const QString &session, QProcess *warmSpeaker, int graceMs)
 {
-  auto *link = new AudioLink(kind, device, m_program, this);
+  auto *link = new AudioLink(kind, device, m_program, this, warmSpeaker, graceMs);
+  link->sample = [this, key](QJsonObject stats) {
+    if (m_approvals.contains(key)) {
+      auto &approval = m_approvals[key];
+      stats.insert("retries", approval.retries);
+      if (approval.interruption.isValid() && stats.value("playedFrames").toInteger() > 0) {
+        stats.insert("recoveryMs", approval.interruption.elapsed());
+        approval.interruption.invalidate();
+      }
+    }
+    if (metrics) metrics(key, stats);
+  };
   m_links.insert(key, link);
   m_sessions.insert(key, session);
   link->active = [this, key] {
@@ -196,6 +241,8 @@ AudioLink *AudioSession::create(const QString &key, const QString &kind, const Q
       if (!guard || m_links.value(key) != guard) return;
       if (m_approvals.contains(key)) { retryApproved(key, message); return; }
       if (validKind(key) && guard->authenticated()) m_consumedTokens.insert(key, m_sessions.value(key));
+      if (key == "speaker") parkSpeaker();
+      if (metrics) metrics(key, guard->metrics());
       close(key);
       if (error) error(key, message);
       if (changed) changed();
@@ -225,15 +272,32 @@ void AudioSession::approve(const QString &session, const QString &kind, const QS
   m_sessions.insert(key, session);
   if (!provider.isEmpty()) m_sources.insert(key, provider);
   const auto device = provider.isEmpty() ? physical : QString();
-  m_approvals.insert(key, {id, sourceId, device, pem});
+  Approval approval;
+  approval.requestId = id;
+  approval.sourceId = sourceId;
+  approval.device = device;
+  approval.pem = pem;
+  approval.epoch = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  m_approvals.insert(key, approval);
   if (!device.isEmpty() && kind == "speaker") m_selected.insert(kind, device);
   startApproved(key);
 }
 
 void AudioSession::retryApproved(const QString &key, const QString &reason)
 {
-  closeTransport(key);
   auto &approval = m_approvals[key];
+  ++approval.retries;
+  if (!approval.interruption.isValid()) approval.interruption.start();
+  if (metrics && m_links.value(key)) metrics(key, m_links.value(key)->metrics());
+  closeTransport(key);
+  const auto kind = key.section('/', 0, 0);
+  for (const auto &session : {m_sessions.value(key).toString(), m_sources.value(key).toString()}) {
+    if (session.isEmpty()) continue;
+    auto tickets = m_tickets.value(session).toObject();
+    tickets.insert(kind, QJsonObject{{"id", session == m_sessions.value(key) ? approval.requestId : approval.sourceId},
+                                    {"epoch", approval.epoch}, {"retrying", true}});
+    m_tickets.insert(session, tickets);
+  }
   if (!approval.retry) {
     approval.retry = new QTimer(this);
     approval.retry->setSingleShot(true);
@@ -265,6 +329,7 @@ void AudioSession::startApproved(const QString &key)
       const bool consumer = link == consumerLink;
       auto ticket = link->listen(approval.pem);
       if (ticket.isEmpty()) { retryApproved(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
+      ticket.insert("epoch", approval.epoch);
       ticket.insert("id", consumer ? approval.requestId : approval.sourceId);
       const auto member = consumer ? session : provider;
       auto grants = m_tickets.value(member).toObject();
@@ -275,6 +340,7 @@ void AudioSession::startApproved(const QString &key)
   }
   auto ticket = consumerLink->listen(approval.pem);
   if (ticket.isEmpty()) { retryApproved(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
+  ticket.insert("epoch", approval.epoch);
   ticket.insert("id", approval.requestId);
   auto grants = m_tickets.value(session).toObject();
   grants.insert(kind, ticket);
@@ -285,11 +351,29 @@ void AudioSession::reconcile(const QString &host, const QJsonObject &tickets)
   for (const auto &kind : {QString("speaker"), QString("microphone")}) {
     const auto ticket = tickets.value(kind).toObject();
     const auto request = m_requests.value(kind).toObject();
-    if (request.isEmpty() || ticket.isEmpty() || request.value("id") != ticket.value("id") || host.isEmpty()) { close(kind); m_consumedTokens.remove(kind); continue; }
+    if (request.isEmpty() || ticket.isEmpty() || request.value("id") != ticket.value("id") || host.isEmpty()) {
+      if (kind == "speaker") { discardParkedSpeaker(); m_speakerEpoch.clear(); }
+      close(kind); m_consumedTokens.remove(kind); continue;
+    }
+    const auto epoch = ticket.value("epoch").toString();
+    if (kind == "speaker" && m_speakerEpoch != epoch) {
+      discardParkedSpeaker();
+      close(kind);
+      m_speakerEpoch = epoch;
+    }
+    if (ticket.value("retrying").toBool()) {
+      if (kind == "speaker") parkSpeaker();
+      close(kind);
+      continue;
+    }
     const auto token = ticket.value("token").toString();
     if (m_sessions.value(kind) == token || m_consumedTokens.value(kind) == token) continue;
+    if (kind == "speaker") parkSpeaker();
     close(kind);
     const auto device = request.value("offer").toBool() ? m_selected.value(kind).toString() : QString();
-    if (!create(kind, kind, device, token)->dial(host, ticket)) close(kind);
+    const int graceMs = qMax(0, m_speakerGrace.remainingTime());
+    auto *link = create(kind, kind, device, token, kind == "speaker" ? releaseParkedSpeaker() : nullptr, graceMs);
+    if (kind == "speaker" && device.isEmpty() && !epoch.isEmpty()) link->allowSpeakerGrace();
+    if (!link->dial(host, ticket)) close(kind);
   }
 }

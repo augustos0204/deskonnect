@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["es"] = {
+  "Ouvir neste computador": "Escuchar en este equipo",
+  "Enviar o som para o servidor": "Enviar el sonido al servidor",
+  "Enviar o som para {name}": "Enviar el sonido a {name}",
+  "Após a aprovação no servidor, selecione Deskonnect Speaker como saída de som no sistema ou no aplicativo que deseja transmitir.": "Tras la aprobación en el servidor, selecciona Deskonnect Speaker como salida de sonido del sistema o de la aplicación que quieras compartir.",
+  "O som recebido será reproduzido na saída padrão deste computador.": "El sonido recibido se reproduce en la salida predeterminada de este equipo.",
   "Saída padrão deste computador": "Salida predeterminada de este equipo",
   "Instalar componente de áudio (reinicia o áudio do Mac)": "Instalar componente de audio (reinicia el audio del Mac)",
   "Não foi possível abrir o instalador de áudio.": "No se pudo abrir el instalador de audio.",

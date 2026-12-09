@@ -666,6 +666,17 @@ test("áudio exige escolha local e aprovação da solicitação específica no s
   draw({connection:"Connected",audio,remoteMap:remote});
   doc.querySelector('[data-input="speaker"]').click();
   assert.deepEqual([...doc.getElementById("audioDevice").options].map(o => o.value), ["","remote","default"]);
+  const device = doc.getElementById("audioDevice");
+  const hint = doc.getElementById("audioRouteHint");
+  assert.equal(hint.hidden, true);
+  assert.equal(doc.getElementById("audioSetup").hidden, true);
+  device.value = "remote";
+  device.dispatchEvent(new page.window.Event("change"));
+  assert.equal(hint.hidden, false);
+  assert.match(hint.textContent, /Deskonnect Speaker/);
+  device.value = "default";
+  device.dispatchEvent(new page.window.Event("change"));
+  assert.ok(hint.textContent && !hint.textContent.includes("Deskonnect Speaker"));
   doc.getElementById("audioApply").click();
   const mic = doc.querySelector('[data-input="microphone"]');
   assert.equal(mic.getAttribute("aria-pressed"),"false");

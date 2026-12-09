@@ -24,6 +24,7 @@ int main(int argc, char **argv)
   AudioLink client(kind, serverOffers || relayed ? "" : physical, argv[2], &app);
   auto ticket = server.listen(argv[1]);
   if (ticket.isEmpty()) return 2;
+  if (scenario == "legacy") ticket.remove("srtp");
   if (relayed) {
     server.relayTo(&relay, kind == "speaker");
     relay.relayTo(&server, kind == "microphone");
@@ -43,8 +44,11 @@ int main(int argc, char **argv)
   QObject::connect(&poll, &QTimer::timeout, &app, [&] {
     QFile f(dir.filePath("pcm"));
     if (!f.open(QIODevice::ReadOnly) || f.size() < 4096) return;
+    const auto stats = client.metrics();
+    if (scenario == "legacy" && stats.value("transport") != "TLS/TCP") { app.exit(7); return; }
+    if ((scenario == "ok" || relayed) && stats.value("udpBlocks").toInteger() < 4) return;
     const auto bytes = f.read(4096);
-    app.exit(((scenario == "ok" && active == 2) || (relayed && active == 4)) && bytes == QByteArray::fromHex("00100008").repeated(1024) ? 0 : 5);
+    app.exit((((scenario == "ok" || scenario == "legacy") && active == 2) || (relayed && active == 4)) && bytes == QByteArray::fromHex("00100008").repeated(1024) ? 0 : 5);
   });
   if (!live) poll.start(20);
   QTimer::singleShot(8000, &app, [&] { app.exit(6); });

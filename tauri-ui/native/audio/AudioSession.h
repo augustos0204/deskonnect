@@ -23,6 +23,7 @@ public:
   QJsonObject offers() const;
   QJsonObject peerSources() const;
   std::function<void()> changed;
+  std::function<void(QString, QJsonObject)> metrics;
   std::function<void(QString, QString)> error;
   std::function<void(QString)> activated;
 private:
@@ -31,13 +32,22 @@ private:
     QString requestId, sourceId, device, pem;
     int delayMs = 500;
     QTimer *retry = nullptr;
+    QString epoch;
+    int retries = 0;
+    QElapsedTimer interruption;
   };
   QMap<QString, Approval> m_approvals;
   void close(const QString &key);
   void closeTransport(const QString &key);
   void startApproved(const QString &key);
   void retryApproved(const QString &key, const QString &reason);
-  AudioLink *create(const QString &key, const QString &kind, const QString &device, const QString &session);
+  AudioLink *create(const QString &key, const QString &kind, const QString &device, const QString &session, QProcess *warmSpeaker = nullptr, int graceMs = 0);
+  void parkSpeaker();
+  QProcess *releaseParkedSpeaker();
+  void discardParkedSpeaker();
+  QString m_speakerEpoch;
+  QProcess *m_parkedSpeaker = nullptr;
+  QTimer m_speakerGrace;
   QString m_program;
   QJsonArray m_devices;
 #ifdef Q_OS_LINUX

@@ -6,6 +6,8 @@
 #define MA_NO_GENERATION
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
+#include "PlaybackClock.h"
+#include <atomic>
 
 #include <chrono>
 #include <cstdio>
@@ -31,6 +33,7 @@ struct Audio {
   ma_pcm_rb ring;
   bool capture;
   unsigned channels;
+  std::atomic<uint64_t> played{0}, missing{0};
 };
 std::string identifier(const ma_device_id &id)
 {
@@ -80,6 +83,8 @@ void process(ma_device *device, void *out, const void *in, ma_uint32 frames)
   if (a.capture) transfer(a, const_cast<void *>(in), frames, true);
   else {
     const auto copied = transfer(a, out, frames, false);
+    const auto previous = a.played.fetch_add(copied, std::memory_order_relaxed);
+    if (previous || copied) a.missing.fetch_add(frames - copied, std::memory_order_relaxed);
     memset(static_cast<short *>(out) + copied * a.channels, 0, (frames - copied) * a.channels * sizeof(short));
   }
 }
@@ -160,6 +165,9 @@ int main(int argc, char **argv)
   if (ma_device_init(&context, &cfg, &device) != MA_SUCCESS || ma_device_start(&device) != MA_SUCCESS) return 1;
   fputs("DESKONNECT_READY\n", stderr); fflush(stderr);
   std::vector<short> block(480 * a.channels);
+  PlaybackClock playbackClock;
+  std::vector<short> adjusted(482 * 2);
+  auto reportAt = std::chrono::steady_clock::now();
   while (true) {
     if (a.capture) {
       const auto n = transfer(a, block.data(), 480, false);
@@ -168,10 +176,19 @@ int main(int argc, char **argv)
     } else {
       const auto n = fread(block.data(), a.channels * sizeof(short), 480, stdin);
       if (!n) break;
+      const auto count = playbackClock.convert(block.data(), n, adjusted.data(), ma_pcm_rb_available_read(&a.ring));
       size_t offset = 0;
-      while (offset < n) {
-        offset += transfer(a, block.data() + offset * a.channels, n - offset, true);
-        if (offset < n) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      while (offset < count) {
+        offset += transfer(a, adjusted.data() + offset * a.channels, count - offset, true);
+        if (offset < count) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      }
+      const auto now = std::chrono::steady_clock::now();
+      const auto played = a.played.load(std::memory_order_relaxed);
+      if (played && now >= reportAt) {
+        fprintf(stderr, "DK_PLAYED %llu %llu\n", static_cast<unsigned long long>(played),
+                static_cast<unsigned long long>(a.missing.load(std::memory_order_relaxed)));
+        fflush(stderr);
+        reportAt = now + std::chrono::seconds(1);
       }
     }
   }

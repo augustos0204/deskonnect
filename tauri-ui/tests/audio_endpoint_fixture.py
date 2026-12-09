@@ -11,6 +11,8 @@ if sys.argv[1] == "list":
 
 root = Path(os.environ["DK_AUDIO_TEST_DIR"])
 (root / "started").touch()
+if sys.argv[1] == "virtual-speaker":
+    (root / "virtual-speaker.pid").write_text(str(os.getpid()))
 print("DESKONNECT_READY", file=sys.stderr, flush=True)
 if sys.argv[1] in ("microphone", "virtual-speaker"):
     while True:
@@ -20,4 +22,9 @@ if sys.argv[1] in ("microphone", "virtual-speaker"):
 else:
     with (root / "pcm").open("wb", buffering=0) as output:
         while data := sys.stdin.buffer.read(2048):
+            if sys.argv[1] == "speaker" and (root / "fail-speaker").exists():
+                (root / "fail-speaker").unlink()
+                sys.exit(1)
             output.write(data)
+            if sys.argv[1] == "speaker" and output.tell() == len(data):
+                print("DK_PLAYED 480 0", file=sys.stderr, flush=True)
