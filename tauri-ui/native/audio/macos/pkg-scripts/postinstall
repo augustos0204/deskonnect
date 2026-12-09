@@ -1,0 +1,5 @@
+#!/bin/sh
+# Reload the HAL on the running system only. Offline installation volumes load it at boot.
+if [ "$3" = / ] && /usr/bin/pgrep -x coreaudiod >/dev/null; then
+  /usr/bin/killall -TERM coreaudiod
+fi

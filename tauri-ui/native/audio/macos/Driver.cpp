@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 using namespace deskonnect::audio;
 namespace {
@@ -15,10 +16,10 @@ public:
   std::shared_ptr<aspl::Device> device;
   pid_t owner;
   Clock::time_point lastAccess = Clock::now();
-  explicit Route(pid_t pid) : owner(pid) {}
+  Route(pid_t pid, bool microphone) : owner(pid), ring(microphone ? 48000 : 4 * blockFrames * 4) {}
   void push(const void *data, size_t count) {
     auto src = static_cast<const uint8_t *>(data);
-    count = std::min(count, ring.size());
+    if (count > ring.size()) { src += count - ring.size(); count = ring.size(); }
     if (count + size > ring.size()) {
       const auto drop = count + size - ring.size();
       pos = (pos + drop) % ring.size(); size -= drop;
@@ -51,7 +52,8 @@ public:
   }
   std::mutex io;
 private:
-  std::array<uint8_t, 48000> ring{}, cached{};
+  std::vector<uint8_t> ring;
+  std::array<uint8_t, 48000> cached{};
   size_t pos = 0, size = 0, cachedSize = 0;
   Float64 cachedTime = -1;
 };
@@ -100,7 +102,7 @@ public:
         p.Manufacturer = "Deskonnect"; p.SampleRate = 48000; p.ChannelCount = mic ? 1 : 2;
         p.CanBeDefault = !mic;
         p.CanBeDefaultForSystemSounds = false;
-        r = std::make_shared<Route>(pid);
+        r = std::make_shared<Route>(pid, mic);
         r->device = std::make_shared<aspl::Device>(context, p);
         r->device->AddStreamWithControlsAsync(mic ? aspl::Direction::Input : aspl::Direction::Output);
         r->device->SetIOHandler(r); AddDevice(r->device);

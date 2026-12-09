@@ -38,8 +38,9 @@ export async function setupAudio(os, target, {run = spawnSync, exists = existsSy
   if (os === 'darwin') {
     const pkg = path.join(target, 'Contents', 'Resources', 'Audio', 'DeskonnectAudio.pkg');
     if (!exists(pkg)) throw new Error('O aplicativo instalado não contém DeskonnectAudio.pkg.');
+    log?.output('A instalação recarrega o Core Audio e interrompe brevemente o som do Mac.');
     privileged('/usr/sbin/installer', ['-pkg', pkg, '-target', '/']);
-    return 'Componente de áudio instalado. Se o Core Audio ainda não o reconhecer, reinicie a sessão de áudio ou o Mac.';
+    return 'Componente de áudio instalado. Confira a disponibilidade no diálogo de áudio do Deskonnect.';
   }
   if (os === 'win32') {
     const helper = path.win32.join(target, 'deskonnect-audio-endpoint.exe');

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["ko"] = {
+  "Saída padrão deste computador": "이 컴퓨터의 기본 출력",
+  "Instalar componente de áudio (reinicia o áudio do Mac)": "오디오 구성 요소 설치(Mac 오디오 재시작)",
+  "Não foi possível abrir o instalador de áudio.": "오디오 설치 프로그램을 열 수 없습니다.",
   "Falha no canal de áudio.": "오디오 채널 오류가 발생했습니다.",
   "O servidor recusou a conexão de áudio.": "서버가 오디오 연결을 거부했습니다.",
   "Canal de áudio encerrado.": "오디오 채널이 종료되었습니다.",

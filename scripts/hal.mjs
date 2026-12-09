@@ -20,6 +20,7 @@ function main(action) {
   }
   if (action === 'install') {
     if (!existsSync(pkg)) throw new Error('Pacote HAL ausente. Execute npm run configure e depois cmake --build build/desktop --config Release --target deskonnect-audio-package.');
+    console.log('A instalação recarrega o Core Audio e interrompe brevemente o som do Mac.');
     runAsAdmin('/usr/sbin/installer', ['-pkg', pkg, '-target', '/']);
     console.log('HAL do Deskonnect instalado.');
     return;

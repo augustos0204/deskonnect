@@ -420,6 +420,7 @@ function refreshAudioDialog(s, initial = false) {
   if (!dialog.open && !initial) return;
   if (!s.audio?.supported || s.process !== "Started") { if (dialog.open) dialog.close(); return; }
   $("audioInstallHint").hidden = !!s.audio.virtual;
+  $("audioSetup").hidden = !s.audio.macSetup;
   const kind = dialog.dataset.kind;
   const select = $("audioDevice");
   const options = [["", t("Desligado")]];
@@ -428,7 +429,8 @@ function refreshAudioDialog(s, initial = false) {
     if (s.audio?.virtual && source.peer !== s.remoteMap.peer && source.offers?.[kind])
       options.push(["peer:" + source.offers[kind], t("Usar de {name}", {name:source.peer})]);
   }
-  for (const d of s.audio?.devices || []) if (d.kind === kind) options.push([d.id, d.name]);
+  if (kind === "speaker") options.push(["default", t("Saída padrão deste computador")]);
+  else for (const d of s.audio?.devices || []) if (d.kind === kind) options.push([d.id, d.name]);
   const key = JSON.stringify(options);
   if (initial || key !== select.dataset.options) {
     const previous = initial ? s.audio?.selected?.[kind] : select.value;
@@ -437,6 +439,11 @@ function refreshAudioDialog(s, initial = false) {
     select.dataset.options = key;
   }
 }
+let audioProbeTimer;
+$("audioSetup").onclick = () => {
+  send({action:"audioSetup"});
+};
+$("audioDialog").addEventListener("close", () => clearInterval(audioProbeTimer));
 $("audioApply").onclick = () => {
   send({action:"audioSelect", kind:$("audioDialog").dataset.kind, device:$("audioDevice").value});
   $("audioDialog").close();
@@ -480,13 +487,18 @@ function drawInputButtons(screen, piece, s, server, remote) {
         refreshAudioDialog(s, true);
         $("audioDialog").showModal();
         send({action:"audioDevices"});
+        clearInterval(audioProbeTimer);
+        if (!s.audio.virtual && s.audio.macSetup) audioProbeTimer = setInterval(() => {
+          if (!$("audioDialog").open || $("audioInstallHint").hidden) clearInterval(audioProbeTimer);
+          else send({action:"audioDevices"});
+        }, 2000);
       });
     } else {
       const session = remoteAudio[0];
       const routes = (audio.routes || []).filter(r => r.kind === kind);
       const route = routes.find(r => r.session === session || r.source === session);
       const granted = !!route;
-      const allowed = granted || (req.offer ? audio.virtual && !routes.some(r => r.usesLocalVirtual) : req.source || audio.selected?.[kind]);
+      const allowed = granted || (req.offer ? audio.virtual && !routes.some(r => r.usesLocalVirtual) : req.source || kind === "speaker" || audio.selected?.[kind]);
       const source = req.source && Object.values(audio.peers).find(p => p.requests?.[kind]?.id === req.source);
       const label = source ? t("De {source} para {target}", {source:source.peer, target:piece.name}) : req.offer ? t("Receber de {name}", {name:piece.name}) : t("Compartilhar com {name}", {name:piece.name});
       button(kind, [name, label, t(granted ? "Revogar" : "Permitir")].join(" · "), granted,

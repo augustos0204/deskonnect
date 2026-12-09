@@ -139,18 +139,21 @@ int main(int argc, char **argv)
     ma_context_uninit(&context);
     return 0;
   }
-  if (!found) return 1;
+  const bool followDefault = mode == "speaker" && std::string(argv[2]) == "default";
+  if (!found && !followDefault) return 1;
   Audio a{};
   a.capture = mode == "microphone";
   a.channels = a.capture ? 1 : 2;
-  if (ma_pcm_rb_init(ma_format_s16, a.channels, 4800, nullptr, nullptr, &a.ring) != MA_SUCCESS) return 1;
+  if (ma_pcm_rb_init(ma_format_s16, a.channels, a.capture ? 4800 : 1440, nullptr, nullptr, &a.ring) != MA_SUCCESS) return 1;
   auto cfg = ma_device_config_init(a.capture ? ma_device_type_capture : ma_device_type_playback);
   cfg.sampleRate = 48000;
+  cfg.periodSizeInMilliseconds = 5;
   cfg.capture.channels = cfg.playback.channels = a.channels;
   cfg.capture.format = cfg.playback.format = ma_format_s16;
-  cfg.capture.pDeviceID = cfg.playback.pDeviceID = &id;
+  cfg.capture.pDeviceID = cfg.playback.pDeviceID = followDefault ? nullptr : &id;
   cfg.dataCallback = process; cfg.pUserData = &a;
-  cfg.notificationCallback = [](const ma_device_notification *n) {
+  // The default device is stopped and restarted internally during a native reroute.
+  if (!followDefault) cfg.notificationCallback = [](const ma_device_notification *n) {
     if (n->type == ma_device_notification_type_stopped || n->type == ma_device_notification_type_rerouted) std::_Exit(1);
   };
   ma_device device;

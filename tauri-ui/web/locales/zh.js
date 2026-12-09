@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["zh"] = {
+  "Saída padrão deste computador": "此计算机的默认输出",
+  "Instalar componente de áudio (reinicia o áudio do Mac)": "安装音频组件（会重启 Mac 音频）",
+  "Não foi possível abrir o instalador de áudio.": "无法打开音频安装程序。",
   "Falha no canal de áudio.": "音频通道故障。",
   "O servidor recusou a conexão de áudio.": "服务器拒绝了音频连接。",
   "Canal de áudio encerrado.": "音频通道已关闭。",

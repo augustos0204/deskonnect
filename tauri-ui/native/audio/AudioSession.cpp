@@ -66,7 +66,8 @@ void AudioSession::discover()
 }
 QJsonObject AudioSession::offers() const
 {
-  QJsonObject result;
+  // A client can request the server's default output. Only approve() opens it.
+  QJsonObject result{{"speaker", true}};
   for (const auto &kind : m_selected.keys()) if (m_selected.value(kind) != "remote") result.insert(kind, true);
   return result;
 }
@@ -96,7 +97,12 @@ QJsonObject AudioSession::state() const
     if (key != kind) routes.append(QJsonObject{{"kind", kind}, {"session", m_sessions.value(key)}, {"source", m_sources.value(key)},
                                              {"usesLocalVirtual", key == kind + "/local"}, {"active", active}});
   }
-  return {{"supported", supported()}, {"virtual", m_virtual}, {"devices", m_devices}, {"selected", m_selected},
+#ifdef Q_OS_MACOS
+  const bool macSetup = QFileInfo::exists(QCoreApplication::applicationDirPath() + "/../Resources/Audio/DeskonnectAudio.pkg");
+#else
+  constexpr bool macSetup = false;
+#endif
+  return {{"macSetup", macSetup}, {"supported", supported()}, {"virtual", m_virtual}, {"devices", m_devices}, {"selected", m_selected},
           {"peers", m_peers}, {"routes", routes}, {"active", localActive}};
 }
 QString AudioSession::routeFor(const QString &session, const QString &kind) const
@@ -150,7 +156,7 @@ void AudioSession::select(const QString &kind, const QString &device, bool serve
 {
   if (!validKind(kind) || !supported() || m_selected.value(kind).toString() == device) return;
   const bool receive = device == "remote" || (device.startsWith("peer:") && !QUuid(device.mid(5)).isNull());
-  bool valid = device.isEmpty() || (!server && m_virtual && receive);
+  bool valid = device.isEmpty() || (kind == "speaker" && device == "default") || (!server && m_virtual && receive);
   for (const auto &entry : m_devices) {
     const auto item = entry.toObject();
     if (item.value("id") == device && item.value("kind") == kind) valid = true;
@@ -193,7 +199,7 @@ void AudioSession::approve(const QString &session, const QString &kind, const QS
   const bool peerOffers = request.value("offer").toBool();
   const auto key = kind + "/" + (peerOffers ? QString("local") : session);
   if (m_links.contains(key)) return;
-  const auto physical = peerOffers ? QString() : m_selected.value(kind).toString();
+  const auto physical = peerOffers ? QString() : m_selected.value(kind).toString(kind == "speaker" ? "default" : "");
   const auto sourceId = request.value("source").toString();
   if (!peerOffers && !sourceId.isEmpty()) {
     QString provider;
@@ -223,6 +229,7 @@ void AudioSession::approve(const QString &session, const QString &kind, const QS
   if ((peerOffers && !m_virtual) || (!peerOffers && physical.isEmpty())) return;
   auto ticket = create(key, kind, physical, session)->listen(pem);
   if (ticket.isEmpty()) { close(key); if (error) error(key, tr("Não foi possível iniciar o canal TLS de áudio.")); return; }
+  if (!peerOffers && kind == "speaker") m_selected.insert(kind, physical);
   ticket.insert("id", id);
   auto grants = m_tickets.value(session).toObject();
   grants.insert(kind, ticket);

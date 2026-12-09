@@ -61,6 +61,18 @@ int main(int argc, char **argv)
   receiver.reconcile("127.0.0.1", fresh.value("b").toObject());
   until([&] { return receiver.state().value("active").toObject().value("microphone").toBool(); });
   assert(extraErrors == 0);
+  // Selecting the server requests its default speaker without preselecting hardware.
+  receiver.select("speaker", "remote", false);
+  server.identify("b", "Receiver", receiver.identity());
+  const auto speaker = receiver.identity().value("speaker").toObject().value("id").toString();
+  assert(server.offers().value("speaker").toBool());
+  assert(server.state().value("selected").toObject().value("speaker").isUndefined());
+  assert(!server.tickets().value("b").toObject().contains("speaker"));
+  server.approve("b", "speaker", speaker, true, argv[1]);
+  assert(server.state().value("selected").toObject().value("speaker") == "default");
+  assert(server.tickets().value("b").toObject().contains("speaker"));
+  server.select("speaker", "", true);
+  assert(!server.tickets().value("b").toObject().contains("speaker"));
   receiver.reset();
   assert(receiver.identity().isEmpty());
 }

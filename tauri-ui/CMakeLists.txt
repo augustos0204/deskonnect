@@ -45,6 +45,12 @@ if(TARGET deskonnect-audio-endpoint)
 endif()
 if(TARGET DeskonnectAudio)
   add_dependencies(deskonnect-desktop deskonnect-audio-package)
+  if(BUILD_OSX_BUNDLE)
+    add_custom_command(TARGET deskonnect-desktop POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:${gui_app}>/Resources/Audio"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/native/audio/DeskonnectAudio.pkg"
+        "$<TARGET_BUNDLE_CONTENT_DIR:${gui_app}>/Resources/Audio/DeskonnectAudio.pkg" VERBATIM)
+  endif()
 endif()
 if(BUILD_OSX_BUNDLE AND APPLE_CODESIGN_DEV)
   set_property(GLOBAL APPEND PROPERTY _MAC_CODESIGN_DEPENDS deskonnect-desktop)

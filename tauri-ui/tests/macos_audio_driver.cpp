@@ -61,6 +61,19 @@ int main(int argc, char **argv)
   assert(!(*ref)->GetPropertyData(ref, kAudioObjectPlugInObject, 22, &out, 0, nullptr, sizeof(data), &used, &data));
   assert(CFDataGetLength(data) >= sizeof(samples) && !memcmp(samples.data(), CFDataGetBytePtr(data), sizeof(samples)));
   CFRelease(data);
+  // A delayed reader resumes with the most recent four blocks (40 ms).
+  for (short level = 1; level <= 6; ++level) {
+    std::array<SInt16, 2 * blockFrames> burst;
+    burst.fill(level);
+    assert(!(*ref)->DoIOOperation(ref, speaker, writeStream, 8, kAudioServerPlugInIOOperationWriteMix,
+                                 blockFrames, &cycle, burst.data(), nullptr));
+  }
+  data = nullptr;
+  assert(!(*ref)->GetPropertyData(ref, kAudioObjectPlugInObject, 22, &out, 0, nullptr, sizeof(data), &used, &data));
+  SInt16 oldest;
+  memcpy(&oldest, CFDataGetBytePtr(data), sizeof(oldest));
+  assert(oldest == 3);
+  CFRelease(data);
   assert(lease(microphoneLease, 22, kCFBooleanFalse) != noErr);
   assert(!lease(microphoneLease, 11, kCFBooleanFalse));
   assert(count() == 1);

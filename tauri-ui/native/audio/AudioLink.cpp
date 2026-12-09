@@ -91,6 +91,7 @@ QJsonObject AudioLink::listen(const QString &pem)
     while (auto *candidate = m_server.nextPendingConnection()) {
       auto *ssl = qobject_cast<QSslSocket *>(candidate);
       if (!ssl || m_socket) { candidate->deleteLater(); continue; }
+      ssl->setSocketOption(QAbstractSocket::LowDelayOption, 1);
       attach(ssl);
       receive();
     }
@@ -113,6 +114,7 @@ bool AudioLink::dial(const QString &host, const QJsonObject &ticket)
       stop(tr("Certificado do canal de áudio divergente."));
       return;
     }
+    socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
     socket->write(token);
   });
   socket->connectToHostEncrypted(host, port);

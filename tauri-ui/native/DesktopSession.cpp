@@ -664,6 +664,12 @@ extern "C" int deskonnect_session_run(const char *executable, int resetProfile, 
       localMonitor = request.value("monitor").toObject();
       core.sendLayout("layoutIdentity", deskonnect::layout::encode(localIdentity()));
       publish();
+#ifdef Q_OS_MACOS
+    } else if (action == "audioSetup") {
+      const auto pkg = QCoreApplication::applicationDirPath() + "/../Resources/Audio/DeskonnectAudio.pkg";
+      if (!QFileInfo::exists(pkg) || !QProcess::startDetached("/usr/bin/open", {pkg}))
+        sendEvent("error", QObject::tr("Não foi possível abrir o instalador de áudio."));
+#endif
     } else if (action == "audioDevices") {
       audio.discover();
     } else if (action == "audioSelect" && core.isStarted()) {

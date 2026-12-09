@@ -657,7 +657,16 @@ test("áudio exige escolha local e aprovação da solicitação específica no s
   const remote = {peer:"Studio",revision:"1",screens,audioOffers:{speaker:true}};
   draw({connection:"Connected",audio,remoteMap:{...remote,audioOffers:undefined}});
   assert.equal(doc.querySelector('[data-input="speaker"]'),null);
+  draw({connection:"Connected",audio:{...audio,virtual:false,macSetup:true},remoteMap:remote});
+  doc.querySelector('[data-input="speaker"]').click();
+  assert.equal(doc.getElementById("audioSetup").hidden,false);
+  doc.getElementById("audioSetup").click();
+  assert.equal(calls.at(-1).args.request.action,"audioSetup");
+  doc.getElementById("audioDialog").close();
   draw({connection:"Connected",audio,remoteMap:remote});
+  doc.querySelector('[data-input="speaker"]').click();
+  assert.deepEqual([...doc.getElementById("audioDevice").options].map(o => o.value), ["","remote","default"]);
+  doc.getElementById("audioApply").click();
   const mic = doc.querySelector('[data-input="microphone"]');
   assert.equal(mic.getAttribute("aria-pressed"),"false");
   mic.click();

@@ -53,9 +53,10 @@ add_custom_command(OUTPUT "${audio_package}"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_BUNDLE_DIR:DeskonnectAudio>" "${audio_stage}/DeskonnectAudio.driver"
   COMMAND /usr/bin/codesign --force --sign "${audio_signer}" "${audio_stage}/DeskonnectAudio.driver"
   COMMAND /usr/bin/pkgbuild --root "${audio_stage}" --ownership recommended
-    --identifier com.deskonnect.audio.hal --version 1.1 --install-location /Library/Audio/Plug-Ins/HAL
+    --scripts "${CMAKE_CURRENT_SOURCE_DIR}/macos/pkg-scripts"
+    --identifier com.deskonnect.audio.hal --version 1.2 --install-location /Library/Audio/Plug-Ins/HAL
     ${pkg_sign} "${audio_package}"
-  DEPENDS DeskonnectAudio macos/Info.plist VERBATIM)
+  DEPENDS DeskonnectAudio macos/Info.plist macos/pkg-scripts/postinstall VERBATIM)
 add_custom_target(deskonnect-audio-package ALL DEPENDS "${audio_package}")
 install(FILES "${audio_package}" DESTINATION "${CMAKE_INSTALL_LICENSE_DIR}/Audio")
 install(FILES "${audio_aspl_SOURCE_DIR}/LICENSE" "${audio_aspl_SOURCE_DIR}/LICENSE.apple2012"
