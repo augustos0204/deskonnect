@@ -1,0 +1,115 @@
+[
+  {
+    "profile": "clean",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1600,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 0,
+    "recoveryMs": null,
+    "p50Ms": 5.03,
+    "p95Ms": 5.83,
+    "p99Ms": 5.99,
+    "maxGapMs": 6.31,
+    "paths": [
+      "SRTP/UDP"
+    ]
+  },
+  {
+    "profile": "jitter-loss",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1582,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 5,
+    "recoveryMs": null,
+    "p50Ms": 20.09,
+    "p95Ms": 25.27,
+    "p99Ms": 25.68,
+    "maxGapMs": 20.0,
+    "paths": [
+      "TLS/TCP",
+      "SRTP/UDP"
+    ]
+  },
+  {
+    "profile": "outage",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1509,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 455,
+    "recoveryMs": 86.45,
+    "p50Ms": 18.35,
+    "p95Ms": 23.83,
+    "p99Ms": 23.95,
+    "maxGapMs": 469.99,
+    "paths": [
+      "SRTP/UDP",
+      "TLS/TCP",
+      "SRTP/UDP"
+    ]
+  },
+  {
+    "profile": "udp-outage",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1558,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 210,
+    "recoveryMs": null,
+    "p50Ms": 11.45,
+    "p95Ms": 12.26,
+    "p99Ms": 16.44,
+    "maxGapMs": 225.09,
+    "paths": [
+      "SRTP/UDP",
+      "TLS/TCP",
+      "SRTP/UDP"
+    ]
+  },
+  {
+    "profile": "legacy-sender",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1600,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 0,
+    "recoveryMs": null,
+    "p50Ms": 2.32,
+    "p95Ms": 7.09,
+    "p99Ms": 7.49,
+    "maxGapMs": 10.09,
+    "paths": [
+      "TLS/TCP"
+    ]
+  },
+  {
+    "profile": "legacy-receiver",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1600,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 0,
+    "recoveryMs": null,
+    "p50Ms": 3.65,
+    "p95Ms": 4.62,
+    "p99Ms": 4.67,
+    "maxGapMs": 6.57,
+    "paths": [
+      "TLS/TCP"
+    ]
+  }
+]
