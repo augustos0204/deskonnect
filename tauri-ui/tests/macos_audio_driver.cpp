@@ -42,6 +42,10 @@ int main(int argc, char **argv)
   const auto speaker = both[0] == mic ? both[1] : both[0];
   const auto readStream = ids(mic, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput)[0];
   const auto writeStream = ids(speaker, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)[0];
+  const auto outputScope = kAudioObjectPropertyScopeOutput;
+  assert(ids(speaker, kAudioDevicePropertyDeviceCanBeDefaultDevice, outputScope)[0] != 0);
+  assert(ids(speaker, kAudioDevicePropertyDeviceCanBeDefaultSystemDevice, outputScope)[0] == 0);
+  assert(ids(mic, kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeInput)[0] == 0);
   AudioServerPlugInIOCycleInfo cycle{};
   std::array<SInt16, 4> samples{4000, -4000, 2000, -2000}, output{};
   CFDataRef data = CFDataCreate(nullptr, reinterpret_cast<const UInt8 *>(samples.data()), sizeof(samples));

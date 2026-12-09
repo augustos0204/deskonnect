@@ -98,7 +98,8 @@ public:
         p.Name = mic ? "Deskonnect Microphone" : "Deskonnect Speaker";
         p.DeviceUID = mic ? "com.deskonnect.audio.microphone" : "com.deskonnect.audio.speaker";
         p.Manufacturer = "Deskonnect"; p.SampleRate = 48000; p.ChannelCount = mic ? 1 : 2;
-        p.CanBeDefault = p.CanBeDefaultForSystemSounds = false;
+        p.CanBeDefault = !mic;
+        p.CanBeDefaultForSystemSounds = false;
         r = std::make_shared<Route>(pid);
         r->device = std::make_shared<aspl::Device>(context, p);
         r->device->AddStreamWithControlsAsync(mic ? aspl::Direction::Input : aspl::Direction::Output);
