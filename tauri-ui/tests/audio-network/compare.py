@@ -32,7 +32,9 @@ def main():
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--production", action="store_true", help="exercise negotiated SRTP and UDP-only interruption")
+    ap.add_argument("--repair-comparison", action="store_true", help="drop every 32nd UDP audio block with repair off/on")
     opts = ap.parse_args()
+    if opts.repair_comparison: opts.production = True
     if not 6 <= opts.seconds <= 300 or opts.repeats < 1:
         ap.error("use 6..300 seconds per trial and at least one repetition")
     cmd("docker", "build", "-q", "-t", image, here)
@@ -68,6 +70,7 @@ def main():
           cat /work/key /work/cert > /work/tls.pem""")
         profiles = {"clean": [], "jitter-loss":["delay","5ms","2ms","loss","1%"], "outage":["delay","2ms"]}
         if opts.production: profiles.update({"udp-outage": [], "legacy-sender": [], "legacy-receiver": []})
+        if opts.repair_comparison: profiles = {"repair-off": [], "repair-on": []}
         for repeat in range(opts.repeats):
             for profile,args in profiles.items():
                 for offset in range(1 if opts.production else 3):
@@ -81,11 +84,16 @@ def main():
                         cmd("docker","exec",sender,"tc","qdisc","replace","dev","eth0","root","netem",
                             *(config or ["delay","0ms"]), "seed",str(101+repeat))
                     shape(args)
+                    if opts.repair_comparison:
+                        cmd("docker","exec",sender,"tc","qdisc","add","dev","eth0","clsact")
+                        # IPv4 (20 bytes), UDP (8 bytes), RTP sequence at offset 2.
+                        cmd("docker","exec",sender,"tc","filter","add","dev","eth0","egress","protocol","ip",
+                            "u32","match","ip","protocol","17","0xff","match","u16","0x0010","0x001f","at","30","action","drop")
                     def start(node, role):
                         old_peer = (profile,role) in {("legacy-sender","send"),("legacy-receiver","receive")}
                         binary = "A" if variant == "A" or old_peer else "B"
                         return subprocess.Popen(["docker","exec","-e","WORK=/work/"+trial,"-e",f"SECONDS_RUN={opts.seconds}",
-                            node,"/work/bench"+binary,variant,role,ip])
+                            "-e","BENCH_PROFILE="+profile,node,"/work/bench"+binary,variant,role,ip])
                     receiver = start(sink,"receive")
                     start_time = time.monotonic()
                     while variant != "C" and not (folder/"ticket").exists():
@@ -133,6 +141,12 @@ def main():
                         if not correct or r or (profile == "udp-outage" and
                             "SRTP/UDP TLS/TCP SRTP/UDP" not in " ".join(result["paths"])):
                             raise RuntimeError(f"unexpected transport: {result}")
+                    if opts.repair_comparison:
+                        cmd("docker","exec",sender,"tc","qdisc","del","dev","eth0","clsact")
+                        for role in ["send","receive"]:
+                            result[role] = json.loads((folder/("stats-"+role)).read_text())
+                        if profile == "repair-on" and not result["receive"].get("repairBlocksRecovered"):
+                            raise RuntimeError(f"no missing blocks recovered: {result}")
                     results.append(result)
                     print(json.dumps(result),flush=True)
                     opts.output.write_text(json.dumps(results,indent=2)+"\n")

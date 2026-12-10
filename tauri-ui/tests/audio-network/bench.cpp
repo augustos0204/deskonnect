@@ -97,6 +97,7 @@ int main(int argc, char **argv) {
     link.failed = [&](QString e) { qWarning("%s", qPrintable(e)); app.exit(5); };
     if (source) {
       auto ticket = QJsonDocument::fromJson(readFile(work + "/ticket")).object();
+      if (qEnvironmentVariable("BENCH_PROFILE") == "repair-off") ticket.remove("repair");
       if (QString(argv[1]) == "B") ticket.remove("srtp");
       if (!link.dial(host, ticket)) return 5;
     } else {
@@ -122,6 +123,13 @@ int main(int argc, char **argv) {
   poll.start(50);
   QTimer::singleShot((qEnvironmentVariableIntValue("SECONDS_RUN")+12)*1000, &app, [&] { app.exit(6); });
   int status = app.exec();
+#ifdef DK_PRODUCTION
+  if (QString(argv[1]) == "D") {
+    QFile stats(work + "/stats-" + argv[2]);
+    if (!stats.open(QIODevice::WriteOnly)) return 8;
+    stats.write(QJsonDocument(link.metrics()).toJson());
+  }
+#endif
   if (udp) { worker.kill(); worker.waitForFinished(); srtp_dealloc(crypto); srtp_shutdown(); }
   return status;
 }

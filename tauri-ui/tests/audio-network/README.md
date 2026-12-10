@@ -53,3 +53,7 @@ python3 tauri-ui/tests/audio-network/compare.py --production --seconds 8 --repea
 Na rodada local de seis cenários, o p95 foi 5,83 ms em rede limpa e 25,27 ms com jitter e perda. Neste último, o receptor consumiu 1.582 de 1.600 blocos. Com UDP bloqueado durante dois segundos e TCP disponível, o emissor alternou de SRTP para TLS e voltou a SRTP. O maior intervalo entre consumos foi de 225,09 ms. Após a queda de toda a rede, o consumo de um bloco novo levou 86,45 ms desde a restauração. A versão anterior do Deskonnect transmitiu e recebeu via TLS, com 1.600 blocos consumidos em cada sentido. Cada resultado corresponde a uma execução com endpoints sintéticos. A homologação em hardware Mac → Windows segue pendente.
 
 [Resultados individuais do transporte integrado](production-results.json)
+
+## Recuperação seletiva
+
+Execute `python3 tauri-ui/tests/audio-network/compare.py --repair-comparison --seconds 8 --repeats 1 --output /tmp/repair.json` para bloquear em Docker um pacote UDP a cada 32 pelo número de sequência RTP. A comparação mantém a mesma taxa de captura, janela de reordenação e regra de perda. Em oito segundos, o receptor simulado consumiu 1.550 dos 1.600 blocos com a recuperação desligada. Com a recuperação negociada, consumiu todos os 1.600, com 50 reenvios. [Resultados do ensaio](repair-results.json)

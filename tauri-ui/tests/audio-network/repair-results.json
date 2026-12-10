@@ -1,0 +1,84 @@
+[
+  {
+    "profile": "repair-off",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1550,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 5,
+    "recoveryMs": null,
+    "p50Ms": 14.72,
+    "p95Ms": 15.8,
+    "p99Ms": 20.04,
+    "maxGapMs": 15.26,
+    "paths": [
+      "TLS/TCP",
+      "SRTP/UDP"
+    ],
+    "send": {
+      "deliveredBlocks": 1600,
+      "droppedBlocks": 0,
+      "networkLostBlocks": 0,
+      "peakQueueMs": 5,
+      "queueMs": 0,
+      "tlsBlocks": 1,
+      "transport": "SRTP/UDP",
+      "udpBlocks": 1599
+    },
+    "receive": {
+      "deliveredBlocks": 1550,
+      "droppedBlocks": 0,
+      "networkLostBlocks": 50,
+      "peakQueueMs": 15,
+      "queueMs": 0,
+      "tlsBlocks": 1,
+      "transport": "SRTP/UDP",
+      "udpBlocks": 1550
+    }
+  },
+  {
+    "profile": "repair-on",
+    "repeat": 0,
+    "variant": "D",
+    "receiverExit": 0,
+    "received": 1600,
+    "expected": 1600,
+    "lateOver50Ms": 0,
+    "longestMissingMs": 0,
+    "recoveryMs": null,
+    "p50Ms": 15.27,
+    "p95Ms": 15.91,
+    "p99Ms": 16.07,
+    "maxGapMs": 14.98,
+    "paths": [
+      "SRTP/UDP"
+    ],
+    "send": {
+      "deliveredBlocks": 1600,
+      "droppedBlocks": 0,
+      "networkLostBlocks": 0,
+      "peakQueueMs": 5,
+      "peerNetworkLostBlocks": 0,
+      "queueMs": 0,
+      "repairBlocksRecovered": 0,
+      "repairBlocksSent": 50,
+      "tlsBlocks": 1,
+      "transport": "SRTP/UDP",
+      "udpBlocks": 1599
+    },
+    "receive": {
+      "deliveredBlocks": 1600,
+      "droppedBlocks": 0,
+      "networkLostBlocks": 0,
+      "peakQueueMs": 15,
+      "queueMs": 0,
+      "repairBlocksRecovered": 50,
+      "repairBlocksSent": 0,
+      "tlsBlocks": 1,
+      "transport": "SRTP/UDP",
+      "udpBlocks": 1550
+    }
+  }
+]
