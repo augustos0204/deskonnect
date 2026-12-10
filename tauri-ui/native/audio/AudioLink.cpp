@@ -14,9 +14,9 @@
 #endif
 
 namespace {
-QByteArray mediaToken(const QByteArray &token)
+QByteArray mediaToken(const QByteArray &token, bool repair = false)
 {
-  return QCryptographicHash::hash("SRTP/1 " + token, QCryptographicHash::Sha256).toHex().left(32);
+  return QCryptographicHash::hash((repair ? "SRTP/1 repair " : "SRTP/1 ") + token, QCryptographicHash::Sha256).toHex().left(32);
 }
 QByteArray portBytes(quint16 port)
 {
@@ -52,7 +52,8 @@ AudioLink::AudioLink(QString kind, QString device, QString program, QObject *par
       const auto line = m_worker->readLine().trimmed();
       if (line.startsWith("DK_PLAYED ")) {
         const auto fields = line.split(' ');
-        if (fields.size() == 3) {
+        if (fields.size() == 3 || fields.size() == 4) {
+          if (fields.size() == 4) m_playoutTargetMs = fields[3].toInt();
           const bool first = !m_deviceMeasured;
           m_deviceFrames = fields[1].toLongLong();
           m_missingFrames = fields[2].toLongLong();
@@ -143,7 +144,7 @@ QJsonObject AudioLink::listen(const QString &pem)
     }
   });
   m_deadline.start(12000);
-  return {{"srtp", 1}, {"port", m_server.serverPort()}, {"pin", QString::fromLatin1(cert.digest(QCryptographicHash::Sha256).toHex())},
+  return {{"srtp", 1}, {"repair", true}, {"port", m_server.serverPort()}, {"pin", QString::fromLatin1(cert.digest(QCryptographicHash::Sha256).toHex())},
           {"token", QString::fromLatin1(m_token)}};
 }
 bool AudioLink::dial(const QString &host, const QJsonObject &ticket)
@@ -153,6 +154,7 @@ bool AudioLink::dial(const QString &host, const QJsonObject &ticket)
   const auto token = ticket.value("token").toString().toLatin1();
   if (host.isEmpty() || port < 1 || port > 65535 || pin.size() != 64 || token.size() != 32) return false;
   m_offerSrtp = ticket.value("srtp").toInt() == 1;
+  m_repair = m_offerSrtp && ticket.value("repair").toBool();
   auto *socket = new QSslSocket(this);
   attach(socket);
   socket->setPeerVerifyMode(QSslSocket::VerifyNone); // The control session supplies the exact server certificate digest.
@@ -164,7 +166,7 @@ bool AudioLink::dial(const QString &host, const QJsonObject &ticket)
     socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
     if (m_offerSrtp) {
       m_media = std::make_unique<SrtpMedia>(m_kind == "speaker" ? 960 : 480);
-      socket->write(mediaToken(token) + portBytes(m_media->bind(socket->peerAddress())));
+      socket->write(mediaToken(token, m_repair) + portBytes(m_media->bind(socket->peerAddress())));
     } else socket->write(token);
   });
   socket->connectToHostEncrypted(host, port);
@@ -211,10 +213,16 @@ QJsonObject AudioLink::metrics() const
   result.insert("transport", m_media ? m_media->transport() : QString("TLS/TCP"));
   if (m_media) {
     result.insert("networkLostBlocks", qint64(m_media->lostBlocks));
+    if (m_repair) {
+      result.insert("repairBlocksSent", qint64(m_media->repairsSent));
+      result.insert("repairBlocksRecovered", qint64(m_media->repairsRecovered));
+      if (m_media->peerLostBlocks >= 0) result.insert("peerNetworkLostBlocks", m_media->peerLostBlocks);
+    }
     result.insert("udpBlocks", qint64(m_media->udpBlocks));
     result.insert("tlsBlocks", qint64(m_media->tlsBlocks));
   }
   if (m_deviceMeasured) {
+    if (m_playoutTargetMs) result.insert("playoutTargetMs", m_playoutTargetMs);
     result.insert("playedFrames", m_deviceFrames);
     result.insert("missingFrames", m_missingFrames);
   }
@@ -225,7 +233,9 @@ void AudioLink::drainPcm()
   if (m_draining || m_stopped || !m_socket || !m_peerReady || (!m_ready && !m_relay)) return;
   QScopedValueRollback guard(m_draining, true);
   const bool network = m_relay ? !m_receivePcm : sending();
-  const auto pending = network ? m_socket->bytesToWrite() + m_socket->encryptedBytesToWrite() : m_worker->bytesToWrite();
+  const auto pending = [&] {
+    return network ? m_socket->bytesToWrite() + m_socket->encryptedBytesToWrite() : m_worker->bytesToWrite();
+  };
   if (!m_pcm.drain(pending, [&](const QByteArray &block) {
     if (network && m_media) return m_media->write(block) ? qint64(block.size()) : qint64(-1);
     return network ? m_socket->write(block) : m_worker->write(block);
@@ -256,7 +266,8 @@ void AudioLink::receive()
     if (m_listening) {
       if (m_socket->bytesAvailable() < m_token.size()) return;
       const auto proof = m_socket->peek(m_token.size());
-      if (proof == mediaToken(m_token)) {
+      m_repair = proof == mediaToken(m_token, true);
+      if (m_repair || proof == mediaToken(m_token)) {
         if (m_socket->bytesAvailable() < m_token.size()+2) return;
         m_socket->read(m_token.size());
         const auto peerPort = qFromBigEndian<quint16>(m_socket->read(2).constData());
@@ -306,7 +317,7 @@ bool AudioLink::configureMedia(QByteArray key, quint16 peerPort)
   m_media->deliver = [this](const QByteArray &bytes) {
     if (!m_stopped && m_peerReady && (m_ready || (m_relay && m_relay->m_peerReady))) acceptPcm(bytes);
   };
-  return m_media->configure(m_socket, peerPort, key, source);
+  return m_media->configure(m_socket, peerPort, key, source, m_repair);
 }
 void AudioLink::acceptPcm(const QByteArray &bytes)
 {

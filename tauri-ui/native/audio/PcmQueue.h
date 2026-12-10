@@ -21,18 +21,18 @@ public:
     tail.remove(0, offset);
     peak = qMax(peak, blocks.size());
   }
-  template<class Writer> bool drain(qint64 inFlight, Writer write, bool paced = false) {
+  template<class PendingBytes, class Writer> bool drain(PendingBytes pendingBytes, Writer write, bool paced = false) {
     while (!blocks.isEmpty()) {
       if (clock.elapsed() - blocks.head().time > 40) { discard(); continue; }
       // Qt may report an empty pipe write queue while the OS pipe still holds
       // PCM. Limit catch-up to two blocks even when the pipe accepts a burst.
       const auto now = clock.elapsed();
       if (paced && nextWriteMs > now) break;
-      if (inFlight + blockBytes > 2 * blockBytes) break;
+      // UDP sends complete immediately; only bytes still buffered by the writer count.
+      if (pendingBytes() + blockBytes > 2 * blockBytes) break;
       if (write(blocks.head().bytes) != blockBytes) return false;
       if (paced) nextWriteMs = qMax(nextWriteMs, now - 5) + 5;
       blocks.dequeue();
-      inFlight += blockBytes;
       ++sent;
     }
     return true;

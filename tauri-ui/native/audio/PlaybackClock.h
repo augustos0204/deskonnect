@@ -9,9 +9,9 @@
 // seconds. Do not turn isolated network jitter into pitch modulation.
 class PlaybackClock {
 public:
-  size_t convert(const short *in, size_t frames, short *out, unsigned buffered) {
+  size_t convert(const short *in, size_t frames, short *out, unsigned buffered, unsigned target = 480) {
     average += 0.005 * (buffered - average);
-    const double step = 1.0 + std::clamp((average - 480.0) / 480.0, -1.0, 1.0) * 0.0005;
+    const double step = 1.0 + std::clamp((average - target) / target, -1.0, 1.0) * 0.0005;
     size_t count = 0;
     for (; position < frames; position += step) {
       const auto index = static_cast<size_t>(position);

@@ -5,8 +5,9 @@
 // Owned exclusively by the stereo output callback (48 kHz).
 class PlaybackContinuity {
 public:
+  unsigned targetFrames() const { return target; }
   bool ready(unsigned available, unsigned requested) {
-    if (buffering && available >= std::min(1440u, std::max(720u, requested))) {
+    if (buffering && available >= std::min(1440u, std::max(target, requested))) {
       buffering = false;
       fadeIn = 48;
     }
@@ -19,7 +20,16 @@ public:
       for (unsigned ch = 0; ch < 2; ++ch) last[ch] = out[2*(copied-1)+ch];
       fadeOut = 48;
     }
-    if (copied == frames) return;
+    if (copied == frames) {
+      stableFrames += copied;
+      if (stableFrames >= 30 * 48000) {
+        target = std::max(720u, target - 240);
+        stableFrames = 0;
+      }
+      return;
+    }
+    if (!buffering) target = std::min(1200u, target + 240);
+    stableFrames = 0;
     buffering = true;
     for (unsigned i = copied; i < frames; ++i) {
       if (fadeOut) --fadeOut;
@@ -27,6 +37,7 @@ public:
     }
   }
 private:
+  unsigned target = 720, stableFrames = 0;
   bool buffering = true;
   unsigned fadeIn = 0, fadeOut = 0;
   short last[2]{};

@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
       playout.append(packets.take(packets.firstKey()));
       gapSince = -1;
     }
-    playout.drain(worker.bytesToWrite(), [&](const QByteArray &block) { return worker.write(block); }, true);
+    playout.drain([&] { return worker.bytesToWrite(); }, [&](const QByteArray &block) { return worker.write(block); }, true);
   };
   QByteArray pending;
   if (udp) {

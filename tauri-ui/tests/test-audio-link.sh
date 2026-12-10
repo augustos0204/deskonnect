@@ -18,7 +18,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -keyout "$temp/key" -out "$temp/cert" 2>/dev/null
 cat "$temp/key" "$temp/cert" > "$temp/pem"
 for kind in microphone speaker; do
-  for scenario in ok legacy pin token relay; do
+  for scenario in burst ok legacy pin token relay; do
     "$temp/test" "$temp/pem" "$here/audio_endpoint_fixture.py" "$kind" "$scenario"
   done
 done

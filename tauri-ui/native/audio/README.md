@@ -4,6 +4,10 @@ No card local, escolha o microfone físico a oferecer. Para reproduzir no servid
 
 O áudio exige uma conexão Deskonnect autenticada entre os participantes. Cada rota abre uma conexão TLS ao servidor. Duas versões com suporte a SRTP negociam nesse canal uma chave efêmera e portas UDP para a mídia. O emissor começa em TLS, testa UDP e usa SRTP após confirmação de recebimento. Se a confirmação expirar por 250 ms de transmissão, o áudio volta ao TLS e os testes de UDP continuam na mesma sessão. Versões anteriores usam o protocolo PCM/TLS original. A política de firewall local precisa permitir conexões ao aplicativo desktop do servidor a partir dos clientes desejados. O núcleo mantém teclado e mouse no canal habitual. O áudio usa PCM de 16 bits a 48 kHz, mono para microfone e estéreo para reprodução, sem ajuste de ganho adicional. Cada participante pode usar uma fonte por tipo no próprio seletor. O servidor pode intermediar pares distintos e revogar cada rota.
 
+Quando as duas pontas oferecem recuperação seletiva, o receptor pode solicitar pelo canal TLS um bloco recente que faltou na sequência UDP. O emissor mantém quatro blocos recentes e limita o reparo a um envio extra por 25 ms. A janela de reordenação continua em 10 ms. Em Activity, `repairBlocksSent` conta os reenvios, `repairBlocksRecovered` registra as recuperações no receptor e `peerNetworkLostBlocks` mostra no emissor a última contagem de lacunas confirmadas pelo receptor.
+
+Na saída física do macOS e do Windows, uma falta de amostras aumenta a reserva para a próxima retomada em 5 ms, de 15 até 25 ms. A cada 30 segundos de reprodução contínua, a reserva alvo diminui 5 ms até voltar a 15 ms. O receptor registra o alvo em `playoutTargetMs` e as amostras ausentes em `missingFrames`.
+
 Se apenas o canal de áudio cair, o servidor preserva a aprovação e tenta reconectar automaticamente com uma nova credencial. O intervalo entre falhas consecutivas cresce de meio segundo até oito segundos. O card continua permitindo revogar durante a espera. Revogar, retirar a oferta, trocar a solicitação ou encerrar a conexão principal invalida essa aprovação.
 
 ## Instalação

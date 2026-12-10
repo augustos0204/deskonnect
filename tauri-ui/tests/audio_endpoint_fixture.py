@@ -15,10 +15,13 @@ if sys.argv[1] == "virtual-speaker":
     (root / "virtual-speaker.pid").write_text(str(os.getpid()))
 print("DESKONNECT_READY", file=sys.stderr, flush=True)
 if sys.argv[1] in ("microphone", "virtual-speaker"):
+    burst = bool(os.getenv("DK_AUDIO_TEST_BURST"))
+    # Four complete 5 ms blocks per capture notification.
+    words = (960 if sys.argv[1] == "virtual-speaker" else 480) if burst else 512
     while True:
-        sys.stdout.buffer.write(bytes.fromhex("00100008") * 512)
+        sys.stdout.buffer.write(bytes.fromhex("00100008") * words)
         sys.stdout.buffer.flush()
-        time.sleep(.01)
+        time.sleep(.02 if burst else .01)
 else:
     with (root / "pcm").open("wb", buffering=0) as output:
         while data := sys.stdin.buffer.read(2048):

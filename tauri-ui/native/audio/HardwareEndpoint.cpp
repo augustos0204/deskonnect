@@ -34,6 +34,7 @@ namespace {
 struct Audio {
   ma_pcm_rb ring;
   PlaybackContinuity continuity;
+  std::atomic<unsigned> targetFrames{720};
   bool capture;
   unsigned channels;
   std::atomic<uint64_t> played{0}, missing{0};
@@ -89,6 +90,7 @@ void process(ma_device *device, void *out, const void *in, ma_uint32 frames)
     const auto previous = a.played.fetch_add(copied, std::memory_order_relaxed);
     if (previous || copied) a.missing.fetch_add(frames - copied, std::memory_order_relaxed);
     a.continuity.finish(static_cast<short *>(out), copied, frames);
+    a.targetFrames.store(a.continuity.targetFrames(), std::memory_order_relaxed);
   }
 }
 }
@@ -180,7 +182,8 @@ int main(int argc, char **argv)
     } else {
       const auto n = fread(block.data(), a.channels * sizeof(short), 240, stdin);
       if (!n) break;
-      const auto count = playbackClock.convert(block.data(), n, adjusted.data(), ma_pcm_rb_available_read(&a.ring));
+      const auto count = playbackClock.convert(block.data(), n, adjusted.data(), ma_pcm_rb_available_read(&a.ring),
+                                               a.targetFrames.load(std::memory_order_relaxed) - 240);
       size_t offset = 0;
       while (offset < count) {
         offset += transfer(a, adjusted.data() + offset * a.channels, count - offset, true);
@@ -189,8 +192,8 @@ int main(int argc, char **argv)
       const auto now = std::chrono::steady_clock::now();
       const auto played = a.played.load(std::memory_order_relaxed);
       if (played && now >= reportAt) {
-        fprintf(stderr, "DK_PLAYED %llu %llu\n", static_cast<unsigned long long>(played),
-                static_cast<unsigned long long>(a.missing.load(std::memory_order_relaxed)));
+        fprintf(stderr, "DK_PLAYED %llu %llu %u\n", static_cast<unsigned long long>(played),
+                static_cast<unsigned long long>(a.missing.load(std::memory_order_relaxed)), a.targetFrames.load(std::memory_order_relaxed) / 48);
         fflush(stderr);
         reportAt = now + std::chrono::seconds(1);
       }

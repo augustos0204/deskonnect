@@ -37,12 +37,13 @@ private:
   void acceptPcm(const QByteArray &bytes);
   bool configureMedia(QByteArray key, quint16 peerPort);
   std::unique_ptr<SrtpMedia> m_media;
-  bool m_offerSrtp = false;
+  bool m_offerSrtp = false, m_repair = false;
   void sendPcm(const QByteArray &bytes);
   void drainPcm();
   PcmQueue m_pcm;
   bool m_draining = false;
   qint64 m_deviceFrames = 0, m_missingFrames = 0;
+  int m_playoutTargetMs = 0;
   bool m_deviceMeasured = false;
   QTimer m_statistics, m_playout;
   QPointer<AudioLink> m_relay;

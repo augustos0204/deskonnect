@@ -23,7 +23,7 @@ quint16 SrtpMedia::bind(const QHostAddress &peer)
   peer.toIPv4Address(&ipv4);
   return socket.bind(ipv4 ? QHostAddress::AnyIPv4 : QHostAddress::AnyIPv6, 0) ? socket.localPort() : 0;
 }
-bool SrtpMedia::configure(QSslSocket *control, quint16 port, const QByteArray &key, bool sending)
+bool SrtpMedia::configure(QSslSocket *control, quint16 port, const QByteArray &key, bool sending, bool repair)
 {
   static const auto initialized = srtp_init();
   if (initialized != srtp_err_status_ok || key.size() != 30) return false;
@@ -37,6 +37,7 @@ bool SrtpMedia::configure(QSslSocket *control, quint16 port, const QByteArray &k
   tls = control;
   peerPort = port;
   source = sending;
+  canRepair = repair;
   return true;
 }
 bool SrtpMedia::udpHealthy() const { return clock.elapsed() - confirmed < 250; }
@@ -44,6 +45,7 @@ QString SrtpMedia::transport() const { return lastMediaUdp ? "SRTP/UDP" : "TLS/T
 bool SrtpMedia::write(const QByteArray &pcm)
 {
   const quint16 seq = quint16(nextSend++);
+  if (canRepair) recent[seq % recent.size()].clear();
   const bool healthy = udpHealthy();
   // While on TLS, duplicate one real block every 80 ms to test the UDP path.
   if (peerPort && socket.localPort() && (healthy || seq % 16 == 0)) {
@@ -60,6 +62,10 @@ bool SrtpMedia::write(const QByteArray &pcm)
     if (ipv4) address = QHostAddress(v4);
     if (srtp_protect(context, packet.data(), &n) == srtp_err_status_ok &&
         socket.writeDatagram(packet.constData(), n, address, peerPort) == n && healthy) {
+      if (canRepair) {
+        recent[seq % recent.size()] = pcm;
+        lastUdpSend = clock.elapsed();
+      }
       lastMediaUdp = true;
       ++udpBlocks;
       return true;
@@ -71,6 +77,16 @@ bool SrtpMedia::write(const QByteArray &pcm)
   lastMediaUdp = false;
   ++tlsBlocks;
   return tls->write(frame) == frame.size();
+}
+void SrtpMedia::feedback(char type, quint16 seq)
+{
+  char message[7];
+  qToBigEndian(seq, message);
+  if (canRepair) {
+    message[2] = type;
+    qToBigEndian(quint32(lostBlocks), message+3);
+  }
+  tls->write(message, canRepair ? 7 : 2);
 }
 void SrtpMedia::receiveUdp()
 {
@@ -85,7 +101,7 @@ void SrtpMedia::receiveUdp()
     const auto seq = qFromBigEndian<quint16>(packet.constData()+2);
     confirmed = clock.elapsed();
     if (confirmed - lastAck >= 40) {
-      tls->write(packet.constData()+2, 2);
+      feedback('A', seq);
       lastAck = confirmed;
     }
     ++udpBlocks;
@@ -95,16 +111,38 @@ void SrtpMedia::receiveUdp()
 }
 bool SrtpMedia::readControl()
 {
-  const int frameSize = source ? 2 : 2 + blockBytes;
+  const int frameSize = source ? (canRepair ? 7 : 2) : 2 + blockBytes;
   while (tls->bytesAvailable() >= frameSize) {
     auto frame = tls->read(frameSize);
     if (frame.size() != frameSize) return false;
     const auto seq = qFromBigEndian<quint16>(frame.constData());
     if (source) {
+      if (canRepair) {
+        peerLostBlocks = qFromBigEndian<quint32>(frame.constData()+3);
+        if (frame[2] == 'N') {
+          const auto now = clock.elapsed();
+          if (quint16(nextSend-1-seq) < recent.size() && now-lastUdpSend < 20 &&
+              now-lastRepair >= 25 && tls->bytesToWrite() + tls->encryptedBytesToWrite() < blockBytes) {
+            auto &pcm = recent[seq % recent.size()];
+            if (!pcm.isEmpty()) {
+              const auto copy = frame.left(2) + pcm;
+              if (tls->write(copy) != copy.size()) return false;
+              pcm.clear();
+              ++repairsSent;
+              lastRepair = now;
+            }
+          }
+          continue;
+        }
+        if (frame[2] != 'A') return false;
+      }
       if (quint16(nextSend - 1 - seq) < 50) confirmed = clock.elapsed();
     } else {
-      ++tlsBlocks;
-      if (qint16(seq - quint16(expected)) >= 0) lastMediaUdp = false;
+      if (requested == expected && seq == quint16(expected)) ++repairsRecovered;
+      else {
+        ++tlsBlocks;
+        if (qint16(seq - quint16(expected)) >= 0) lastMediaUdp = false;
+      }
       enqueue(seq, frame.mid(2));
     }
   }
@@ -122,7 +160,14 @@ void SrtpMedia::flush()
   while (!pending.isEmpty()) {
     const auto first = pending.firstKey();
     if (first > expected) {
-      if (gapSince < 0) gapSince = clock.elapsed();
+      const auto now = clock.elapsed();
+      if (gapSince < 0) gapSince = now;
+      if (canRepair && lastMediaUdp && first - expected <= 3 && now - gapSince < 10 &&
+          requested != expected && now - lastRequest >= 25 && tls && tls->bytesToWrite() == 0) {
+        feedback('N', quint16(expected));
+        requested = expected;
+        lastRequest = now;
+      }
       if (clock.elapsed() - gapSince < 10 && pending.size() < 8) break;
       lostBlocks += first - expected;
     }

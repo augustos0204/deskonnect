@@ -22,6 +22,7 @@ int main(int argc, char **argv)
   AudioLink relay(kind, {}, argv[2], &app);
   const bool relayed = scenario == "relay";
   AudioLink client(kind, serverOffers || relayed ? "" : physical, argv[2], &app);
+  if (scenario == "burst") qputenv("DK_AUDIO_TEST_BURST", "1");
   auto ticket = server.listen(argv[1]);
   if (ticket.isEmpty()) return 2;
   if (scenario == "legacy") ticket.remove("srtp");
@@ -45,6 +46,15 @@ int main(int argc, char **argv)
     QFile f(dir.filePath("pcm"));
     if (!f.open(QIODevice::ReadOnly) || f.size() < 4096) return;
     const auto stats = client.metrics();
+    if (scenario == "burst") {
+      const auto delivered = stats.value("deliveredBlocks").toInteger();
+      const auto dropped = stats.value("droppedBlocks").toInteger();
+      if (delivered + dropped < 240) return;
+      fprintf(stderr, "burst %s: delivered=%lld dropped=%lld\n", qPrintable(kind),
+              static_cast<long long>(delivered), static_cast<long long>(dropped));
+      app.exit(active == 2 && stats.value("udpBlocks").toInteger() > 0 && dropped == 0 ? 0 : 8);
+      return;
+    }
     if (scenario == "legacy" && stats.value("transport") != "TLS/TCP") { app.exit(7); return; }
     if ((scenario == "ok" || relayed) && stats.value("udpBlocks").toInteger() < 4) return;
     const auto bytes = f.read(4096);

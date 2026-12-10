@@ -20,14 +20,19 @@ int main()
     assert(queue.metrics()["queueMs"] == 40);
     assert(queue.metrics()["droppedBlocks"] == 12);
     int expected = 12;
+    qint64 inFlight = size * 3;
+    auto pending = [&] { return inFlight; };
     auto write = [&](const QByteArray &block) {
       assert(block == QByteArray(size, char(expected++)));
+      inFlight += block.size();
       return block.size();
     };
-    assert(queue.drain(size * 3, write) && expected == 12);
-    assert(queue.drain(0, write) && expected == 14);
+    assert(queue.drain(pending, write) && expected == 12);
+    inFlight = 0;
+    assert(queue.drain(pending, write) && expected == 14);
     QThread::msleep(50);
-    assert(queue.drain(0, write) && expected == 14);
+    inFlight = 0;
+    assert(queue.drain(pending, write) && expected == 14);
     assert(queue.metrics()["droppedBlocks"] == 18);
   }
   PlaybackContinuity output;
@@ -39,7 +44,11 @@ int main()
   assert(samples.front() == 250 && samples.back() == 12000);
   output.finish(samples.data(), 0, 240);
   assert(samples.front() == 11750 && samples.back() == 0);
-  assert(!output.ready(240, 240) && output.ready(720, 240));
+  assert(output.targetFrames() == 960 && !output.ready(720, 240) && output.ready(960, 240));
+  output.finish(samples.data(), 0, 240);
+  assert(output.targetFrames() == 1200 && output.ready(1200, 240));
+  for (int i = 0; i < 60 * 200; ++i) output.finish(samples.data(), 240, 240);
+  assert(output.targetFrames() == 720);
   for (double ppm : {-200., 200.}) {
     PlaybackClock clock;
     std::array<short,960> src;
