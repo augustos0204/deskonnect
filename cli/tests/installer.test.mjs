@@ -490,6 +490,24 @@ test('Terminal Kit decodes keyboard, clicks and wheel while timers track wall ti
   assert.equal(input.listenerCount('data'), 0);
 });
 
+test('compile summary retains the failed Ninja target and MSVC error after parallel jobs finish', () => {
+  let text = '';
+  const input = Object.assign(new PassThrough(), {isTTY: true, setRawMode() {}});
+  const log = setupLogger({isTTY: true, rows: 28, columns: 100, write(s) { text += s; }},
+    {NO_COLOR: ''}, {}, {input});
+  log.banner();
+  log.next();
+  log.output('FAILED: endpoint.obj');
+  log.output('PlaybackContinuity.h(9): error C2589: illegal token');
+  for (let i = 0; i < 320; i++) log.output('Building CXX object ' + i);
+  log.output('ninja: build stopped: subcommand failed.');
+  log.fail(new Error('cmake terminou com código 2'));
+  const summary = text.split('\x1b[?1049l').at(-1);
+  assert.match(summary, /FAILED: endpoint.obj/);
+  assert.match(summary, /error C2589/);
+  assert.match(summary, /cmake terminou com código 2/);
+});
+
 test('redirected input and CI leave input alone and print readable errors', () => {
   for (const [isTTY, env] of [[false, {}], [true, {CI: '1'}]]) {
     let text = '';

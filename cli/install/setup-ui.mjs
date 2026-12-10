@@ -29,6 +29,7 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
   let confirmAudio;
   const times = [];
   const logs = stages.map(() => []);
+  let failedTarget, firstDiagnostic;
   const transfers = new Map();
   // Hit targets are regenerated with the frame, including after a resize.
   let targets = [];
@@ -156,7 +157,11 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
       print((error ? Math.max(0, stage) : total) + ' de ' + total + ' concluídas');
     }
     if (!interactive && started !== undefined) print('Tempo total: ' + Math.floor((end - started) / 1000) + ' s');
-    if (error && interactive && logs[stage]?.length) print(logs[stage].slice(-3).join('\n'));
+    if (error && interactive && logs[stage]?.length) {
+      const tail = logs[stage].slice(-3);
+      const diagnostics = [failedTarget, firstDiagnostic].filter(line => line && !tail.includes(line));
+      print([...diagnostics, ...tail].join('\n'));
+    }
     message = message.split('\n').map(clean).join('\n');
     if (error) print('ERRO  Deskonnect / ' + (stages[stage] ?? 'Inicialização') + '\n' + errorTitle + '\n' + message);
     else print('[' + '#'.repeat(total) + ']  ' + successTitle + '\n' + message);
@@ -198,6 +203,7 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
     },
     next() {
       times[++stage] = now();
+      failedTarget = firstDiagnostic = undefined;
       transfers.clear();
       if (interactive) render();
       else print('[' + '#'.repeat(stage) + '-'.repeat(total - stage) + ']  ' + (stage + 1) + '/' + total + '  ' + stages[stage]);
@@ -209,6 +215,10 @@ export function setupLogger(stream = process.stderr, env = process.env, task = {
       const line = clean(text);
       if (!line || !logs[stage]) return;
       if (logsOpen && offset && (selected ?? stage) === stage) offset++;
+      // Parallel Ninja jobs can finish long after the compiler reported its error.
+      if (!failedTarget && /^FAILED:/i.test(line)) failedTarget = line;
+      if (!firstDiagnostic && /(?:\b(?:error|erro|erreur|fehler)\b(?:\s+fatal)?(?:\s+[A-Z]+\d+)?\s*:|\b(?:C|LNK|RC)\d{4}\s*:|^CMake Error\b|^error\[E\d+\])/i.test(line))
+        firstDiagnostic = line;
       logs[stage].push(line);
       if (logs[stage].length > 300) logs[stage].shift();
     },
