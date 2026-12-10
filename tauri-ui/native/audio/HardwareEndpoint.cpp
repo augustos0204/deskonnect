@@ -7,6 +7,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 #include "PlaybackClock.h"
+#include "PlaybackContinuity.h"
 #include <atomic>
 
 #include <chrono>
@@ -32,6 +33,7 @@ namespace {
 struct Audio {
   ma_pcm_rb ring;
   bool capture;
+  PlaybackContinuity continuity;
   unsigned channels;
   std::atomic<uint64_t> played{0}, missing{0};
 };
@@ -82,10 +84,10 @@ void process(ma_device *device, void *out, const void *in, ma_uint32 frames)
   auto &a = *static_cast<Audio *>(device->pUserData);
   if (a.capture) transfer(a, const_cast<void *>(in), frames, true);
   else {
-    const auto copied = transfer(a, out, frames, false);
+    const auto copied = a.continuity.ready(ma_pcm_rb_available_read(&a.ring), frames) ? transfer(a, out, frames, false) : 0;
     const auto previous = a.played.fetch_add(copied, std::memory_order_relaxed);
     if (previous || copied) a.missing.fetch_add(frames - copied, std::memory_order_relaxed);
-    memset(static_cast<short *>(out) + copied * a.channels, 0, (frames - copied) * a.channels * sizeof(short));
+    a.continuity.finish(static_cast<short *>(out), copied, frames);
   }
 }
 }
@@ -174,7 +176,7 @@ int main(int argc, char **argv)
       if (!n) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); continue; }
       if (fwrite(block.data(), a.channels * sizeof(short), n, stdout) != n || fflush(stdout)) break;
     } else {
-      const auto n = fread(block.data(), a.channels * sizeof(short), 480, stdin);
+      const auto n = fread(block.data(), a.channels * sizeof(short), 240, stdin);
       if (!n) break;
       const auto count = playbackClock.convert(block.data(), n, adjusted.data(), ma_pcm_rb_available_read(&a.ring));
       size_t offset = 0;

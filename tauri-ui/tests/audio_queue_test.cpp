@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 #include "../native/audio/PcmQueue.h"
 #include "../native/audio/PlaybackClock.h"
+#include "../native/audio/PlaybackContinuity.h"
 #include <QThread>
 #include <array>
 #include <cassert>
@@ -29,6 +30,16 @@ int main()
     assert(queue.drain(0, write) && expected == 14);
     assert(queue.metrics()["droppedBlocks"] == 18);
   }
+  PlaybackContinuity output;
+  std::array<short, 480> samples;
+  assert(!output.ready(480, 240));
+  assert(output.ready(720, 240));
+  samples.fill(12000);
+  output.finish(samples.data(), 240, 240);
+  assert(samples.front() == 250 && samples.back() == 12000);
+  output.finish(samples.data(), 0, 240);
+  assert(samples.front() == 11750 && samples.back() == 0);
+  assert(!output.ready(240, 240) && output.ready(720, 240));
   for (double ppm : {-200., 200.}) {
     PlaybackClock clock;
     std::array<short,960> src;
