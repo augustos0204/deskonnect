@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["ja"] = {
+  "Atualizar áudio de {from} para {to} (reinicia o áudio do Mac)": "オーディオを {from} から {to} に更新（Mac のオーディオが再起動します）",
   "Ouvir neste computador": "このコンピューターで聴く",
   "Enviar o som para o servidor": "サーバーに音声を送る",
   "Enviar o som para {name}": "{name} に音声を送る",

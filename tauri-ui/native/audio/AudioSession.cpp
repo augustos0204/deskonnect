@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QUuid>
+#include <QVersionNumber>
 
 namespace {
 bool validKind(const QString &kind) { return kind == "speaker" || kind == "microphone"; }
@@ -24,6 +25,13 @@ AudioSession::AudioSession(QObject *parent) : QObject(parent)
     const auto doc = QJsonDocument::fromJson(m_discovery.readAllStandardOutput());
 #ifndef Q_OS_LINUX
     m_virtual = !code && doc.object().value("virtual").toBool();
+#ifdef Q_OS_MACOS
+    m_halUpdate = {};
+    const auto installed = QVersionNumber::fromString(doc.object().value("installedHal").toString());
+    const auto bundled = QVersionNumber::fromString(doc.object().value("bundledHal").toString());
+    if (!code && !installed.isNull() && installed.normalized() < bundled.normalized())
+      m_halUpdate = {{"from", installed.toString()}, {"to", bundled.toString()}};
+#endif
     m_devices = doc.object().value("devices").toArray();
 #else
     auto graph = doc.array();
@@ -135,7 +143,7 @@ QJsonObject AudioSession::state() const
 #else
   constexpr bool macSetup = false;
 #endif
-  return {{"macSetup", macSetup}, {"supported", supported()}, {"virtual", m_virtual}, {"devices", m_devices}, {"selected", m_selected},
+  return {{"halUpdate", m_halUpdate}, {"macSetup", macSetup}, {"supported", supported()}, {"virtual", m_virtual}, {"devices", m_devices}, {"selected", m_selected},
           {"speakerRecovering", m_parkedSpeaker != nullptr}, {"peers", m_peers}, {"routes", routes}, {"active", localActive}};
 }
 QString AudioSession::routeFor(const QString &session, const QString &kind) const

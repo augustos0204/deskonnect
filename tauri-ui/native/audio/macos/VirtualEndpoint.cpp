@@ -22,6 +22,20 @@ static AudioObjectID plugin()
   return result;
 }
 bool macAudioPluginInstalled() { return plugin() != kAudioObjectUnknown; }
+std::string installedMacAudioVersion()
+{
+  auto url = CFURLCreateWithFileSystemPath(nullptr, CFSTR("/Library/Audio/Plug-Ins/HAL/DeskonnectAudio.driver"),
+                                           kCFURLPOSIXPathStyle, true);
+  auto info = CFBundleCopyInfoDictionaryForURL(url);
+  CFRelease(url);
+  if (!info) return {};
+  auto value = static_cast<CFStringRef>(CFDictionaryGetValue(info, CFSTR("CFBundleShortVersionString")));
+  char version[64]{};
+  if (value && CFGetTypeID(value) == CFStringGetTypeID())
+    CFStringGetCString(value, version, sizeof(version), kCFStringEncodingUTF8);
+  CFRelease(info);
+  return version;
+}
 int virtualMacEndpoint(const std::string &mode)
 {
   signal(SIGTERM, [](int) { stopping = 1; });
@@ -54,7 +68,7 @@ int virtualMacEndpoint(const std::string &mode)
       CFDataRef chunk = nullptr; UInt32 size = sizeof(chunk);
       if (AudioObjectGetPropertyData(id, &prop, 0, nullptr, &size, &chunk) || !chunk) break;
       const auto n = size_t(CFDataGetLength(chunk));
-      bool ok = fwrite(CFDataGetBytePtr(chunk), 1, n, stdout) == n && !fflush(stdout);
+      bool ok = !n || (fwrite(CFDataGetBytePtr(chunk), 1, n, stdout) == n && !fflush(stdout));
       CFRelease(chunk);
       if (!ok) break;
     }

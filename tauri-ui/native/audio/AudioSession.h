@@ -50,6 +50,7 @@ private:
   QTimer m_speakerGrace;
   QString m_program;
   QJsonArray m_devices;
+  QJsonObject m_halUpdate;
 #ifdef Q_OS_LINUX
   bool m_virtual = true;
 #else

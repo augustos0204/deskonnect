@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["ko"] = {
+  "Atualizar áudio de {from} para {to} (reinicia o áudio do Mac)": "오디오를 {from}에서 {to}(으)로 업데이트(Mac 오디오 재시작)",
   "Ouvir neste computador": "이 컴퓨터에서 듣기",
   "Enviar o som para o servidor": "서버로 소리 보내기",
   "Enviar o som para {name}": "{name}(으)로 소리 보내기",

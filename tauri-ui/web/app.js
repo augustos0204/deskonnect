@@ -420,7 +420,12 @@ function refreshAudioDialog(s, initial = false) {
   if (!dialog.open && !initial) return;
   if (!s.audio?.supported || s.process !== "Started") { if (dialog.open) dialog.close(); return; }
   $("audioInstallHint").hidden = !!s.audio.virtual;
-  $("audioSetup").hidden = !!s.audio.virtual || !s.audio.macSetup;
+  const update = s.audio.halUpdate;
+  const setup = $("audioSetup");
+  setup.hidden = !s.audio.macSetup || (!!s.audio.virtual && !update?.to);
+  setup.textContent = update?.to
+    ? t("Atualizar áudio de {from} para {to} (reinicia o áudio do Mac)", update)
+    : t("Instalar componente de áudio (reinicia o áudio do Mac)");
   const kind = dialog.dataset.kind;
   const select = $("audioDevice");
   const options = [["", t("Desligado")]];
@@ -439,6 +444,8 @@ function refreshAudioDialog(s, initial = false) {
     select.dataset.options = key;
   }
   updateAudioRouteHint();
+  if (!setup.hidden && !audioProbeTimer) audioProbeTimer = setInterval(() => send({action:"audioDevices"}), 2000);
+  if (setup.hidden) stopAudioProbe();
 }
 function updateAudioRouteHint() {
   const device = $("audioDevice").value;
@@ -450,10 +457,12 @@ function updateAudioRouteHint() {
 }
 $("audioDevice").addEventListener("change", updateAudioRouteHint);
 let audioProbeTimer;
-$("audioSetup").onclick = () => {
-  send({action:"audioSetup"});
-};
-$("audioDialog").addEventListener("close", () => clearInterval(audioProbeTimer));
+function stopAudioProbe() {
+  clearInterval(audioProbeTimer);
+  audioProbeTimer = undefined;
+}
+$("audioSetup").onclick = () => send({action:"audioSetup"});
+$("audioDialog").addEventListener("close", stopAudioProbe);
 $("audioApply").onclick = () => {
   send({action:"audioSelect", kind:$("audioDialog").dataset.kind, device:$("audioDevice").value});
   $("audioDialog").close();
@@ -497,11 +506,6 @@ function drawInputButtons(screen, piece, s, server, remote) {
         refreshAudioDialog(s, true);
         $("audioDialog").showModal();
         send({action:"audioDevices"});
-        clearInterval(audioProbeTimer);
-        if (!s.audio.virtual && s.audio.macSetup) audioProbeTimer = setInterval(() => {
-          if (!$("audioDialog").open || $("audioInstallHint").hidden) clearInterval(audioProbeTimer);
-          else send({action:"audioDevices"});
-        }, 2000);
       });
     } else {
       const session = remoteAudio[0];

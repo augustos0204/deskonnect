@@ -29,20 +29,22 @@ public:
     memcpy(ring.data() + end, src, first); memcpy(ring.data(), src + first, count - first);
     size += count;
   }
-  void pop(void *data, size_t count) {
+  size_t pop(void *data, size_t count) {
     auto dst = static_cast<uint8_t *>(data);
     const auto n = std::min(size, count);
     const auto first = std::min(n, ring.size() - pos);
     memcpy(dst, ring.data() + pos, first); memcpy(dst + first, ring.data(), n - first);
-    memset(dst + n, 0, count - n);
     pos = (pos + n) % ring.size(); size -= n;
+    return n;
   }
   void OnReadClientInput(const std::shared_ptr<aspl::Client>&, const std::shared_ptr<aspl::Stream>&,
                          Float64, Float64 timestamp, void *bytes, UInt32 count) override {
     std::unique_lock lock(io, std::try_to_lock);
     if (!lock || count > cached.size()) { memset(bytes, 0, count); return; }
     if (timestamp != cachedTime || count != cachedSize) {
-      pop(cached.data(), count); cachedSize = count; cachedTime = timestamp;
+      const auto copied = pop(cached.data(), count);
+      memset(cached.data() + copied, 0, count - copied);
+      cachedSize = count; cachedTime = timestamp;
     }
     memcpy(bytes, cached.data(), count);
   }
@@ -118,10 +120,11 @@ public:
     std::lock_guard lock(control);
     const auto &r = routes[1];
     if (!r || r->owner != pid || n < sizeof(CFPropertyListRef)) return kAudioHardwareIllegalOperationError;
-    std::array<UInt8, blockFrames * 4> block;
-    { std::lock_guard io(r->io); r->pop(block.data(), block.size()); }
+    std::array<UInt8, 2 * blockFrames * 4> block;
+    size_t captured;
+    { std::lock_guard io(r->io); captured = r->pop(block.data(), block.size()); }
     r->lastAccess = Clock::now();
-    *static_cast<CFDataRef *>(data) = CFDataCreate(nullptr, block.data(), block.size());
+    *static_cast<CFDataRef *>(data) = CFDataCreate(nullptr, block.data(), captured);
     *used = sizeof(CFDataRef); return noErr;
   }
 private:

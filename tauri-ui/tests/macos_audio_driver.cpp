@@ -59,7 +59,22 @@ int main(int argc, char **argv)
   auto out = address(speakerData);
   assert((*ref)->GetPropertyData(ref, kAudioObjectPlugInObject, 11, &out, 0, nullptr, sizeof(data), &used, &data) != noErr);
   assert(!(*ref)->GetPropertyData(ref, kAudioObjectPlugInObject, 22, &out, 0, nullptr, sizeof(data), &used, &data));
-  assert(CFDataGetLength(data) >= sizeof(samples) && !memcmp(samples.data(), CFDataGetBytePtr(data), sizeof(samples)));
+  assert(CFDataGetLength(data) == sizeof(samples) && !memcmp(samples.data(), CFDataGetBytePtr(data), sizeof(samples)));
+  CFRelease(data);
+  assert(!(*ref)->GetPropertyData(ref, kAudioObjectPlugInObject, 22, &out, 0, nullptr, sizeof(data), &used, &data));
+  assert(CFDataGetLength(data) == 0);
+  CFRelease(data);
+  // 128- and 512-frame callbacks arrive at a different cadence than the helper.
+  // Preserve the exact continuous stereo sequence across uneven reads.
+  std::array<SInt16, 1280> waveform;
+  for (size_t i = 0; i < waveform.size(); ++i) waveform[i] = static_cast<SInt16>(i + 1);
+  assert(!(*ref)->DoIOOperation(ref, speaker, writeStream, 8, kAudioServerPlugInIOOperationWriteMix,
+                                128, &cycle, waveform.data(), nullptr));
+  assert(!(*ref)->DoIOOperation(ref, speaker, writeStream, 8, kAudioServerPlugInIOOperationWriteMix,
+                                512, &cycle, waveform.data() + 256, nullptr));
+  assert(!(*ref)->GetPropertyData(ref, kAudioObjectPlugInObject, 22, &out, 0, nullptr, sizeof(data), &used, &data));
+  assert(CFDataGetLength(data) == sizeof(waveform));
+  assert(!memcmp(waveform.data(), CFDataGetBytePtr(data), sizeof(waveform)));
   CFRelease(data);
   // A delayed reader resumes with the most recent four blocks (40 ms).
   for (short level = 1; level <= 6; ++level) {

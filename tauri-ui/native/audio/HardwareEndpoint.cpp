@@ -27,13 +27,14 @@ int virtualWindowsEndpoint(bool microphone);
 #ifdef __APPLE__
 int virtualMacEndpoint(const std::string &mode);
 bool macAudioPluginInstalled();
+std::string installedMacAudioVersion();
 #endif
 
 namespace {
 struct Audio {
   ma_pcm_rb ring;
-  bool capture;
   PlaybackContinuity continuity;
+  bool capture;
   unsigned channels;
   std::atomic<uint64_t> played{0}, missing{0};
 };
@@ -139,7 +140,8 @@ int main(int argc, char **argv)
   }
   if (list) {
 #ifdef __APPLE__
-    printf("],\"virtual\":%s}\n", macAudioPluginInstalled() ? "true" : "false");
+    printf("],\"virtual\":%s,\"installedHal\":%s,\"bundledHal\":\"%s\"}\n", macAudioPluginInstalled() ? "true" : "false",
+           json(installedMacAudioVersion().c_str()).c_str(), DESKONNECT_HAL_VERSION);
 #else
     printf("],\"virtual\":%s}\n", windowsAudioDriverInstalled() ? "true" : "false");
 #endif

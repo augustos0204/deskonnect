@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 (window.deskMessages ??= {})["es"] = {
+  "Atualizar áudio de {from} para {to} (reinicia o áudio do Mac)": "Actualizar audio de {from} a {to} (reinicia el audio del Mac)",
   "Ouvir neste computador": "Escuchar en este equipo",
   "Enviar o som para o servidor": "Enviar el sonido al servidor",
   "Enviar o som para {name}": "Enviar el sonido a {name}",

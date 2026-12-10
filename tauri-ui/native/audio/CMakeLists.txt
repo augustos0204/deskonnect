@@ -39,6 +39,11 @@ if(BUILD_OSX_BUNDLE)
   set_target_properties(deskonnect-audio-endpoint PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "$<TARGET_BUNDLE_CONTENT_DIR:${CMAKE_PROJECT_PROPER_NAME}>/MacOS")
 endif()
+set(hal_plist "${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hal_plist}")
+execute_process(COMMAND /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "${hal_plist}"
+  OUTPUT_VARIABLE hal_version OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+target_compile_definitions(deskonnect-audio-endpoint PRIVATE DESKONNECT_HAL_VERSION="${hal_version}")
 set(audio_stage "${CMAKE_CURRENT_BINARY_DIR}/hal")
 set(audio_package "${CMAKE_CURRENT_BINARY_DIR}/DeskonnectAudio.pkg")
 set(audio_signer "-")
@@ -54,7 +59,7 @@ add_custom_command(OUTPUT "${audio_package}"
   COMMAND /usr/bin/codesign --force --sign "${audio_signer}" "${audio_stage}/DeskonnectAudio.driver"
   COMMAND /usr/bin/pkgbuild --root "${audio_stage}" --ownership recommended
     --scripts "${CMAKE_CURRENT_SOURCE_DIR}/macos/pkg-scripts"
-    --identifier com.deskonnect.audio.hal --version 1.2 --install-location /Library/Audio/Plug-Ins/HAL
+    --identifier com.deskonnect.audio.hal --version "${hal_version}" --install-location /Library/Audio/Plug-Ins/HAL
     ${pkg_sign} "${audio_package}"
   DEPENDS DeskonnectAudio macos/Info.plist macos/pkg-scripts/postinstall VERBATIM)
 add_custom_target(deskonnect-audio-package ALL DEPENDS "${audio_package}")

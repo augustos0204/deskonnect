@@ -663,6 +663,16 @@ test("áudio exige escolha local e aprovação da solicitação específica no s
   doc.getElementById("audioSetup").click();
   assert.equal(calls.at(-1).args.request.action,"audioSetup");
   doc.getElementById("audioDialog").close();
+  draw({connection:"Connected",audio:{...audio,macSetup:true,halUpdate:{from:"1.1",to:"1.3"}},remoteMap:remote});
+  doc.querySelector('[data-input="speaker"]').click();
+  const setup = doc.getElementById("audioSetup");
+  assert.equal(setup.hidden,false);
+  assert.match(setup.textContent,/1\.1.*1\.3/);
+  setup.click();
+  assert.equal(calls.at(-1).args.request.action,"audioSetup");
+  draw({connection:"Connected",audio:{...audio,macSetup:true,halUpdate:{}},remoteMap:remote});
+  assert.equal(setup.hidden,true);
+  doc.getElementById("audioDialog").close();
   draw({connection:"Connected",audio,remoteMap:remote});
   doc.querySelector('[data-input="speaker"]').click();
   assert.deepEqual([...doc.getElementById("audioDevice").options].map(o => o.value), ["","remote","default"]);
