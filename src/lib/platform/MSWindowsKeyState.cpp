@@ -718,23 +718,24 @@ void MSWindowsKeyState::onKey(KeyButton button, bool down, KeyModifierMask newSt
 }
 
 void MSWindowsKeyState::sendKeyEvent(
-    void *target, bool press, bool isAutoRepeat, KeyID key, KeyModifierMask mask, int32_t count, KeyButton button
+    void *target, bool press, bool isAutoRepeat, KeyID key, KeyModifierMask mask, int32_t count, KeyButton button,
+    bool observedOnPrimary
 )
 {
   if (press || isAutoRepeat) {
     // send key
     if (press && !isAutoRepeat) {
-      KeyState::sendKeyEvent(target, true, false, key, mask, 1, button);
+      KeyState::sendKeyEvent(target, true, false, key, mask, 1, button, observedOnPrimary);
       if (count > 0) {
         --count;
       }
     }
     if (count >= 1) {
-      KeyState::sendKeyEvent(target, true, true, key, mask, count, button);
+      KeyState::sendKeyEvent(target, true, true, key, mask, count, button, observedOnPrimary);
     }
   } else {
     // do key up
-    KeyState::sendKeyEvent(target, false, false, key, mask, 1, button);
+    KeyState::sendKeyEvent(target, false, false, key, mask, 1, button, observedOnPrimary);
   }
 }
 

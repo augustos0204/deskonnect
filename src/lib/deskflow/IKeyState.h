@@ -46,6 +46,9 @@ public:
     KeyButton m_button;
     int32_t m_count;
     std::string m_computers;
+    // A Windows watch-mode event has already reached the server's local application.
+    bool m_observedOnPrimary = false;
+    bool mayRelay(bool broadcasting) const { return !m_observedOnPrimary || broadcasting; }
   };
 
   using KeyButtonSet = std::set<KeyButton>;

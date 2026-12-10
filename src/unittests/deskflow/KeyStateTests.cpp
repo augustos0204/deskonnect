@@ -93,6 +93,28 @@ void KeyStateTests::initTestCase()
   m_arch.init();
 }
 
+void KeyStateTests::localGameKeysStayLocalAcrossQueuedFocusChange()
+{
+  class CaptureQueue : public MockEventQueue {
+  public:
+    std::vector<IKeyState::KeyInfo> captured;
+    void addEvent(Event &&event) override {
+      captured.push_back(*static_cast<IKeyState::KeyInfo *>(event.getData()));
+    }
+  } queue;
+  MockKeyState keys(queue, m_keymap);
+  keys.sendKeyEvent(this, true, false, 'w', 0, 1, 17, true);
+  keys.sendKeyEvent(this, true, true, 'w', 0, 1, 17, true);
+  keys.sendKeyEvent(this, false, false, 'w', 0, 1, 17, true);
+  QCOMPARE(queue.captured.size(), size_t(3));
+  for (const auto &event : queue.captured) {
+    QVERIFY(!event.mayRelay(false));
+    QVERIFY(event.mayRelay(true)); // Explicit broadcast is still supported.
+  }
+  keys.sendKeyEvent(this, true, false, 'w', 0, 1, 17);
+  QVERIFY(queue.captured.back().mayRelay(false));
+}
+
 void KeyStateTests::keyDown()
 {
   deskflow::KeyMap keyMap;

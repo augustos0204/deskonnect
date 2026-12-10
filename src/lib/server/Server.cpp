@@ -412,10 +412,6 @@ bool Server::isLockedToComputerServer() const
 
 bool Server::isLockedToComputer() const
 {
-  if (m_disableLockToComputer) {
-    return false;
-  }
-
   // locked if we say we're locked
   if (isLockedToComputerServer()) {
     if (!m_defaultLockToComputerState) {
@@ -425,7 +421,7 @@ bool Server::isLockedToComputer() const
   }
 
   // locked if primary says we're locked
-  if (m_primaryClient->isLockedToComputer()) {
+  if (!m_disableLockToComputer && m_primaryClient->isLockedToComputer()) {
     return true;
   }
 
@@ -1305,6 +1301,7 @@ void Server::handleKeyDownEvent(const Event &event)
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
   if (m_selectorTimer && m_selectedComputer.empty() &&
       !(info->m_key >= kKeyShift_L && info->m_key <= kKeyHyper_R)) finishSelector(false);
+  if (!info->mayRelay(m_keyboardBroadcasting)) return;
   auto lang = AppUtil::instance().getCurrentLanguageCode();
   onKeyDown(info->m_key, info->m_mask, info->m_button, lang, info->m_computers.c_str());
 }
@@ -1313,6 +1310,11 @@ void Server::handleKeyUpEvent(const Event &event)
 {
   if (!(deskonnect::input::localDevices.load() & deskonnect::input::Keyboard)) return;
   auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
+  if (!info->mayRelay(m_keyboardBroadcasting)) {
+    // A held modifier may have been carried back to the primary on enter.
+    auto held = m_heldInputs.find({m_primaryClient, true, info->m_button});
+    if (held == m_heldInputs.end() || held->second.target != m_primaryClient) return;
+  }
   onKeyUp(info->m_key, info->m_mask, info->m_button, info->m_computers.c_str());
 }
 
@@ -1320,6 +1322,7 @@ void Server::handleKeyRepeatEvent(const Event &event)
 {
   if (!(deskonnect::input::localDevices.load() & deskonnect::input::Keyboard)) return;
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
+  if (!info->mayRelay(m_keyboardBroadcasting)) return;
   auto lang = AppUtil::instance().getCurrentLanguageCode();
   onKeyRepeat(info->m_key, info->m_mask, info->m_count, info->m_button, lang);
 }
@@ -1918,7 +1921,10 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
   // relay
   if (m_heldInputs.contains({m_primaryClient, true, button}))
     routeInput(m_primaryClient, {deskonnect::input::Repeat, int32_t(id), 0, button, uint16_t(mask)}, lang, count);
-  else m_active->keyRepeat(id, mask | sharedModifiers(), count, button, lang);
+  // A switch releases the old target. Repeats queued after that release must
+  // never start typing on the newly focused computer.
+  else if (!button || button >= IKeyState::s_numButtons || m_keyboardBroadcasting)
+    m_active->keyRepeat(id, mask | sharedModifiers(), count, button, lang);
 }
 
 void Server::onMouseDown(ButtonID id)

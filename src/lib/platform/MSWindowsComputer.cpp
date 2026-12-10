@@ -1024,6 +1024,9 @@ bool MSWindowsComputer::onKey(WPARAM wParam, LPARAM lParam)
       (wParam & 0x1000000u) ? 1 : 0, lParam
   );
 
+  const bool observedOnPrimary = (wParam & kKeyObservedOnPrimary) != 0;
+  wParam &= ~kKeyObservedOnPrimary;
+
   // get event info
   KeyButton button = (KeyButton)((lParam & 0x01ff0000) >> 16);
   bool down = ((lParam & 0x80000000u) == 0x00000000u);
@@ -1050,9 +1053,12 @@ bool MSWindowsComputer::onKey(WPARAM wParam, LPARAM lParam)
   // record keyboard state
   m_keyState->onKey(button, down, oldState);
 
-  if (!down && m_isPrimary && !m_isOnComputer) {
+  if (m_isPrimary && !m_isOnComputer) {
     PrimaryKeyDownList::iterator find = std::find(m_primaryKeyDownList.begin(), m_primaryKeyDownList.end(), button);
     if (find != m_primaryKeyDownList.end()) {
+      // Keep the entire press on Windows, including auto-repeat while the
+      // cursor is elsewhere. Only its eventual release needs local synthesis.
+      if (down) return true;
       LOG_VERBOSE("release key button %d on primary", *find);
       m_hook.setMode(kHOOK_WATCH_JUMP_ZONE);
       fakeLocalKey(*find, false);
@@ -1140,7 +1146,7 @@ bool MSWindowsComputer::onKey(WPARAM wParam, LPARAM lParam)
       // do it
       m_keyState->sendKeyEvent(
           getEventTarget(), ((lParam & 0x80000000u) == 0), ((lParam & 0x40000000u) != 0), key, mask,
-          (int32_t)(lParam & 0xffff), button
+          (int32_t)(lParam & 0xffff), button, observedOnPrimary
       );
     } else {
       LOG_VERBOSE("cannot map key");

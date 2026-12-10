@@ -431,7 +431,7 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
     // We're on the server's own screen: we're only watching for the
     // cursor to reach a jump zone, we are NOT relaying keystrokes to a
     // client, so we have no need for the composed character here.
-    PostThreadMessage(g_threadID, DESKFLOW_MSG_KEY, makeKeyMsg((UINT)wParam, 0, false), lParam);
+    PostThreadMessage(g_threadID, DESKFLOW_MSG_KEY, makeKeyMsg((UINT)wParam, 0, false) | kKeyObservedOnPrimary, lParam);
     return false;
   }
 

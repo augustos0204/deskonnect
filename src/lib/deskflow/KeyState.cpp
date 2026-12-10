@@ -703,24 +703,30 @@ void KeyState::onKey(KeyButton button, bool down, KeyModifierMask newState)
 }
 
 void KeyState::sendKeyEvent(
-    void *target, bool press, bool isAutoRepeat, KeyID key, KeyModifierMask mask, int32_t count, KeyButton button
+    void *target, bool press, bool isAutoRepeat, KeyID key, KeyModifierMask mask, int32_t count, KeyButton button,
+    bool observedOnPrimary
 )
 {
   using enum EventTypes;
+  const auto post = [&](EventTypes type, int32_t repeats) {
+    auto *info = KeyInfo::alloc(key, mask, button, repeats);
+    info->m_observedOnPrimary = observedOnPrimary;
+    m_events->addEvent(Event(type, target, info));
+  };
   if (m_keyMap.isHalfDuplex(key, button)) {
     if (isAutoRepeat) {
       // ignore auto-repeat on half-duplex keys
     } else {
-      m_events->addEvent(Event(KeyStateKeyDown, target, KeyInfo::alloc(key, mask, button, 1)));
-      m_events->addEvent(Event(KeyStateKeyUp, target, KeyInfo::alloc(key, mask, button, 1)));
+      post(KeyStateKeyDown, 1);
+      post(KeyStateKeyUp, 1);
     }
   } else {
     if (isAutoRepeat) {
-      m_events->addEvent(Event(KeyStateKeyRepeat, target, KeyInfo::alloc(key, mask, button, count)));
+      post(KeyStateKeyRepeat, count);
     } else if (press) {
-      m_events->addEvent(Event(KeyStateKeyDown, target, KeyInfo::alloc(key, mask, button, 1)));
+      post(KeyStateKeyDown, 1);
     } else {
-      m_events->addEvent(Event(KeyStateKeyUp, target, KeyInfo::alloc(key, mask, button, 1)));
+      post(KeyStateKeyUp, 1);
     }
   }
 }

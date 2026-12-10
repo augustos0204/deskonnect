@@ -12,6 +12,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
+// WPARAM bits 0..23 encode the character and VK, bit 24 is the AltGr flag.
+inline constexpr WPARAM kKeyObservedOnPrimary = 1u << 25;
+
 #define DESKFLOW_MSG_MARK WM_APP + 0x0011         // mark id; <unused>
 #define DESKFLOW_MSG_KEY WM_APP + 0x0012          // vk code; key data
 #define DESKFLOW_MSG_MOUSE_BUTTON WM_APP + 0x0013 // button msg; <unused>

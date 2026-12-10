@@ -141,7 +141,8 @@ public:
   // KeyState overrides
   void onKey(KeyButton button, bool down, KeyModifierMask newState) override;
   void sendKeyEvent(
-      void *target, bool press, bool isAutoRepeat, KeyID key, KeyModifierMask mask, int32_t count, KeyButton button
+      void *target, bool press, bool isAutoRepeat, KeyID key, KeyModifierMask mask, int32_t count, KeyButton button,
+    bool observedOnPrimary = false
   ) override;
 
   // Unit test accessors
