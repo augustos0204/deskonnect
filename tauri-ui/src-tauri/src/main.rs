@@ -100,6 +100,8 @@ enum DesktopAction {
         anchor: String,
         side: String,
     },
+    #[cfg(target_os = "macos")]
+    AudioSetup,
     AudioDevices,
     AudioSelect { kind: String, device: String },
     AudioApprove { session: String, kind: String, id: String, enabled: bool },
@@ -742,6 +744,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn audio_setup_reaches_native_session_with_the_ui_action_name() {
+        let payload = serde_json::json!({"action": "audioSetup"});
+        let request: DesktopAction = serde_json::from_value(payload.clone()).unwrap();
+        assert!(matches!(request, DesktopAction::AudioSetup));
+        assert_eq!(serde_json::to_value(request).unwrap(), payload);
+    }
+
     #[test]
     fn export_preserves_earlier_configurations() {
         let dir = env::temp_dir().join(format!(
